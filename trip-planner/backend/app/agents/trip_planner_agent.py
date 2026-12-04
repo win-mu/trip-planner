@@ -160,41 +160,22 @@ def weather_query_node(state: TripState) -> dict:
 
 
 def hotel_search_node(state: TripState) -> dict:
-    """酒店搜索节点 - LLM决定搜什么酒店"""
+    """酒店搜索节点 - 直接搜索，固定价格区间"""
     city = state.get("city", "北京")
     accommodation = state.get("accommodation", "经济型酒店")
 
-    # 让LLM决定酒店搜索策略
-    llm = get_llm()
-    prompt = f"""你是旅行规划助手。用户要去{city}旅行，住宿偏好是"{accommodation}"。
-
-请返回1-2个高德地图搜索关键词（用逗号分隔），用于搜索合适的住宿。
-例如：经济型酒店,连锁酒店 或 豪华酒店,五星级酒店
-
-只返回关键词，不要其他内容："""
-
-    try:
-        response = llm.invoke([HumanMessage(content=prompt)])
-        keywords = response.content.strip()
-        print(f"LLM决策酒店关键词: {keywords}")
-    except Exception as e:
-        logger.error(f"LLM决策失败: {e}")
-        keywords = "酒店"
-
-    # 调用高德API搜索
+    # 直接用住宿类型作为搜索关键词，不调LLM
     amap = get_amap_service()
     all_hotels = []
 
-    for keyword in keywords.split(","):
-        keyword = keyword.strip()
-        if keyword:
-            pois = amap.search_poi(keyword, city)
-            for poi in pois[:2]:
-                all_hotels.append({
-                    "name": poi.name, "address": poi.address,
-                    "location": {"longitude": poi.location.longitude, "latitude": poi.location.latitude},
-                    "type": accommodation
-                })
+    for keyword in ["酒店", accommodation]:
+        pois = amap.search_poi(keyword, city)
+        for poi in pois[:2]:
+            all_hotels.append({
+                "name": poi.name, "address": poi.address,
+                "location": {"longitude": poi.location.longitude, "latitude": poi.location.latitude},
+                "type": accommodation
+            })
 
     # 去重
     seen = set()
@@ -209,55 +190,18 @@ def hotel_search_node(state: TripState) -> dict:
                            "location": {"longitude": 116.397128, "latitude": 39.916527},
                            "type": accommodation}]
 
-    # 让LLM估算酒店价格
-    hotels_text = "\n".join([f"- {h['name']}（{h['address']}）" for h in unique_hotels[:4]])
-    price_prompt = f"""你是旅行预算专家。请根据以下信息估算酒店每晚价格：
+    # 固定价格区间，不调LLM
+    price_map = {
+        "经济型酒店": ("150-300元", 220),
+        "舒适型酒店": ("300-500元", 400),
+        "豪华酒店": ("500-1500元", 800),
+        "民宿": ("100-300元", 200),
+    }
+    price_range, estimated_cost = price_map.get(accommodation, ("200-400元", 300))
 
-城市：{city}
-住宿类型：{accommodation}
-酒店列表：
-{hotels_text}
-
-价格估算参考：
-- 经济型/快捷酒店：50-300元/晚
-- 中档/舒适型酒店：200-600元/晚
-- 高档/豪华酒店：500-3000元/晚
-
-请根据城市消费水平（一线/二线/三线）和住宿类型，为每个酒店给出合理的每晚价格。
-返回JSON格式（只返回JSON，不要其他内容）：
-{{"hotels": [{{"name": "酒店名", "price_range": "价格范围如150-280元", "estimated_cost": 每晚价格数字}}]}}"""
-
-    try:
-        response = llm.invoke([HumanMessage(content=price_prompt)])
-        price_result = response.content.strip()
-        print(f"LLM估算酒店价格: {price_result[:200]}...")
-
-        # 解析JSON
-        if "```json" in price_result:
-            json_str = price_result.split("```json")[1].split("```")[0].strip()
-        elif "```" in price_result:
-            json_str = price_result.split("```")[1].split("```")[0].strip()
-        else:
-            json_str = price_result
-
-        price_data = json.loads(json_str)
-        price_map = {p["name"]: p for p in price_data.get("hotels", [])}
-
-        # 合并价格到酒店数据
-        for h in unique_hotels:
-            if h["name"] in price_map:
-                h["price_range"] = price_map[h["name"]].get("price_range", "300-500元")
-                h["estimated_cost"] = price_map[h["name"]].get("estimated_cost", 400)
-            else:
-                h["price_range"] = "300-500元"
-                h["estimated_cost"] = 400
-
-    except Exception as e:
-        logger.error(f"LLM估算价格失败: {e}")
-        # 降级为默认价格
-        for h in unique_hotels:
-            h["price_range"] = "200-400元"
-            h["estimated_cost"] = 300
+    for h in unique_hotels:
+        h["price_range"] = price_range
+        h["estimated_cost"] = estimated_cost
 
     return {
         "hotels": unique_hotels[:4],
@@ -320,8 +264,6 @@ def budget_estimation_node(state: TripState) -> dict:
     include_ticket = state.get("include_ticket", True)
     price_type = state.get("price_type", "总价")
 
-    llm = get_llm()
-
     attraction_count = len(attractions[:5])
     nights = travel_days - 1  # 晚数
 
@@ -342,53 +284,28 @@ def budget_estimation_node(state: TripState) -> dict:
         except Exception as e:
             print(f"  [WARN] 批量搜索失败: {e}")
 
-        # 让LLM从搜索结果中批量提取所有景点价格
+        # 用正则从搜索结果中提取门票价格（不调LLM）
         if search_content:
-            names_str = ", ".join(attraction_names)
-            prompt = f"""从以下搜索结果中提取"{names_str}"这些景点的门票价格（成人票）。
+            import re
+            for name in attraction_names:
+                price = None
+                # 在搜索结果中查找该景点附近的价格
+                pattern = re.compile(rf'{re.escape(name)}[^0-9]*(\d{{1,3}})\s*元?')
+                match = pattern.search(search_content)
+                if match:
+                    p = int(match.group(1))
+                    if 0 <= p <= 500:
+                        price = p
 
-搜索结果：
-{search_content}
-
-对每个景点，返回一个整数价格（免费返回0，找不到返回-1表示未知）。
-只返回JSON格式，不要其他内容：
-{{"prices": {{"景点名1": 价格1, "景点名2": 价格2}}}}"""
-
-            try:
-                response = llm.invoke([HumanMessage(content=prompt)])
-                result = response.content.strip()
-
-                # 解析JSON
-                if "```json" in result:
-                    json_str = result.split("```json")[1].split("```")[0].strip()
-                elif "```" in result:
-                    json_str = result.split("```")[1].split("```")[0].strip()
+                if price is not None:
+                    ticket_details.append({"name": name, "price": price, "source": "千帆搜索"})
+                    print(f"  门票[千帆]: {name} = {price}元")
                 else:
-                    json_str = result
-
-                prices_data = json.loads(json_str).get("prices", {})
-
-                # 分配价格
-                for name in attraction_names:
-                    price = prices_data.get(name, -1)
-                    if price is None or price == -1:
-                        ticket_details.append({"name": name, "price": None, "source": "待估算"})
-                        print(f"  门票[未知]: {name} → 待LLM估算")
-                    else:
-                        price = max(0, min(int(price), 500))  # 合理性检查
-                        ticket_details.append({"name": name, "price": price, "source": "千帆搜索"})
-                        print(f"  门票[千帆]: {name} = {price}元")
-
-            except Exception as e:
-                print(f"  [WARN] 解析搜索结果失败: {e}")
-                # 全部降级为LLM估算
-                for name in attraction_names:
                     ticket_details.append({"name": name, "price": None, "source": "待估算"})
+                    print(f"  门票[未知]: {name} → 待估算")
         else:
-            # 搜索失败，全部降级为LLM估算
             for name in attraction_names:
                 ticket_details.append({"name": name, "price": None, "source": "待估算"})
-                print(f"  门票[未知]: {name} → 待LLM估算")
 
     # 门票总价
     total_ticket_price = sum(t["price"] for t in ticket_details if t["price"] is not None)
@@ -417,102 +334,51 @@ def budget_estimation_node(state: TripState) -> dict:
         ticket_info = "无景点或不需要门票"
         known_total = 0
 
-    # 未知价格的景点列表（让LLM估算）
-    unknown_attractions = [t["name"] for t in ticket_details if t["price"] is None]
-    unknown_list = ", ".join(unknown_attractions) if unknown_attractions else "无"
-
-    prompt = f"""你是一个旅行费用估算助手。请根据以下信息，估算旅行各项费用。
-
-【输入信息】
-- 目的地：{city}
-- 出行天数：{travel_days} 天 {nights} 晚
-- 出行人数：{people_count} 人
-- 预算档位：{budget_level}
-- 住宿：{hotel_rule}
-
-【门票价格（已确认的部分）】
-{ticket_info}
-已确认门票总价（每人）：{total_ticket_price}元
-
-【需要你估算的景点】
-{unknown_list}
-请根据你对这些景点的了解，估算门票价格（免费景点填0）。注意：博物馆/纪念馆/公园通常免费或低价，名胜古迹/主题公园收费较高。
-
-【餐饮/交通/住宿价格参考（按 {budget_level} 档位）】
-- 餐饮：{ranges['meal']} 元/人/天
-- 当地交通：{ranges['transport']} 元/人/天
-- 住宿：{ranges['hotel']} 元/间/晚
-
-【计算规则】
-1. 门票总费用 = 已确认门票总价 × 人数 + 未知景点估算价格 × 人数
-2. 餐饮总费用 = 按价格区间取中值 × 天数 × 人数
-3. 交通总费用 = 按价格区间取中值 × 天数 × 人数
-4. 酒店总费用 = 按价格区间取中值 × 晚数 × ceil(人数/2)（每2人1间）
-5. 总费用 = 门票 + 餐饮 + 交通 + 酒店
-6. 人均费用 = 总费用 ÷ 人数
-
-【输出要求】
-- 只输出一个合法的 JSON 对象，不要输出任何解释、markdown 代码块标记或其他文字。
-- 所有数值为整数，不带单位。
-
-输出格式：
-{{
-    "ticket_details": [{{"name": "景点名", "price": 门票价格}}],
-    "total_attractions": 门票总费用,
-    "total_hotels": 酒店总费用,
-    "total_meals": 餐饮总费用,
-    "total_transportation": 交通总费用,
-    "total": 总费用,
-    "per_person_cost": 人均费用
-}}"""
-
-    try:
-        response = llm.invoke([HumanMessage(content=prompt)])
-        result = response.content.strip()
-        print(f"LLM估算预算: {result[:200]}...")
-
-        # 解析JSON
-        if "```json" in result:
-            json_str = result.split("```json")[1].split("```")[0].strip()
-        elif "```" in result:
-            json_str = result.split("```")[1].split("```")[0].strip()
+    # 未知价格的景点，用常识估算（不调LLM）
+    unknown_attractions = [t for t in ticket_details if t["price"] is None]
+    for t in unknown_attractions:
+        name = t["name"]
+        # 常识：博物馆/纪念馆/公园通常免费，名胜古迹收费
+        if any(kw in name for kw in ["博物馆", "纪念馆", "公园", "广场", "遗址"]):
+            t["price"] = 0
+        elif any(kw in name for kw in ["故宫", "长城", "塔", "寺", "宫", "府", "陵"]):
+            t["price"] = 60
         else:
-            json_str = result
+            t["price"] = 40
+        t["source"] = "常识估算"
+        print(f"  门票[估算]: {name} = {t['price']}元")
 
-        budget = json.loads(json_str)
+    total_ticket_price = sum(t["price"] for t in ticket_details if t["price"] is not None)
 
-        # 确保字段完整
-        budget.setdefault("total_attractions", 0)
-        budget.setdefault("total_hotels", 0 if not include_hotel else 0)
-        budget.setdefault("total_meals", 0)
-        budget.setdefault("total_transportation", 0)
-        budget.setdefault("total", sum([
-            budget.get("total_attractions", 0),
-            budget.get("total_hotels", 0),
-            budget.get("total_meals", 0),
-            budget.get("total_transportation", 0)
-        ]))
-        budget.setdefault("per_person_cost", budget.get("total", 0) // max(people_count, 1))
+    # 价格区间中值计算（不调LLM）
+    def mid(s):
+        parts = s.split("-")
+        return (int(parts[0]) + int(parts[1])) // 2
 
-        # 根据price_type返回对应的价格
-        display_cost = budget.get("per_person_cost", 0) if price_type == "人均" else budget.get("total", 0)
-        budget["display_cost"] = display_cost
-        budget["price_type"] = price_type
+    meal_mid = mid(ranges["meal"])
+    transport_mid = mid(ranges["transport"])
+    hotel_mid = mid(ranges["hotel"])
 
-    except Exception as e:
-        logger.error(f"LLM估算预算失败: {e}")
-        # 降级为默认预算
-        budget = {
-            "total_attractions": 0,
-            "total_hotels": 0,
-            "total_meals": 160 * travel_days * people_count,
-            "total_transportation": 200,
-            "total": 160 * travel_days * people_count + 200,
-            "per_person_cost": (160 * travel_days * people_count + 200) // max(people_count, 1),
-            "display_cost": 0,
-            "price_type": price_type
-        }
-        budget["display_cost"] = budget["per_person_cost"] if price_type == "人均" else budget["total"]
+    total_meals = meal_mid * travel_days * people_count
+    total_transportation = transport_mid * travel_days * people_count
+    rooms = -(-people_count // 2)  # ceil(人数/2)
+    total_hotels = hotel_mid * nights * rooms if include_hotel else 0
+    total_attractions = total_ticket_price * people_count if include_ticket else 0
+    total = total_attractions + total_hotels + total_meals + total_transportation
+
+    budget = {
+        "ticket_details": ticket_details,
+        "total_attractions": total_attractions,
+        "total_hotels": total_hotels,
+        "total_meals": total_meals,
+        "total_transportation": total_transportation,
+        "total": total,
+        "per_person_cost": total // max(people_count, 1),
+        "price_type": price_type,
+    }
+    display_cost = budget["per_person_cost"] if price_type == "人均" else total
+    budget["display_cost"] = display_cost
+    print(f"Python预算计算: 门票={total_attractions}, 酒店={total_hotels}, 餐饮={total_meals}, 交通={total_transportation}, 总计={total}")
 
     # 把预算写入行程
     itinerary = state.get("itinerary", {})
