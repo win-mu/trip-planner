@@ -1,4 +1,7 @@
 # LangGraph智能旅行助手 🌍✈️
+
+> **前端|公网**: http://47.112.142.87
+
 ```
 cd D:\python\BYSJ\pythonProject1\trip-planner\backend
 uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000
