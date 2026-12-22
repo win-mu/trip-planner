@@ -32,10 +32,6 @@
             📥 导出行程 <DownOutlined />
           </a-button>
         </a-dropdown>
-
-        <a-button v-if="!editMode" type="default" @click="confirmSatisfied">
-          ✅ 存入历史
-        </a-button>
       </a-space>
     </div>
 
@@ -83,8 +79,8 @@
 
     <!-- 本地保存说明 -->
     <div v-if="tripPlan" class="local-save-note">
-      💾 行程已自动保存在<b>当前设备的浏览器本地</b>（不上传服务器，手机和电脑各自独立）
-      · 清除浏览器数据会丢失，重要行程请用右上角「导出行程」或在「🕘 我的行程」里导出备份
+      💾 未确认前记录仅本次登录有效；点页面下方「确认行程」后，可下载到本地并保存到<b>当前设备的浏览器</b>（不上传服务器，手机和电脑各自独立）
+      · 清除浏览器数据会丢失，重要行程请导出备份
     </div>
 
     <div v-if="tripPlan" class="content-wrapper">
@@ -340,6 +336,25 @@
           </template>
         </a-list>
         </a-card>
+
+        <!-- 确认行程 -->
+        <div v-if="!editMode" class="confirm-section">
+          <div class="confirm-info">
+            <div class="confirm-title">对这次行程满意吗？</div>
+            <p class="confirm-desc">
+              点「确认行程」后可选择下载到本地并保存历史记录，或仅保留本次登录的历史记录；未确认前，本网站记录仅本次登入。
+            </p>
+            <p v-if="confirmState === 'saved'" class="confirm-state saved">
+              ✅ 已下载存档并保存到「我的行程」，下次登录仍可查看
+            </p>
+            <p v-else-if="confirmState === 'session'" class="confirm-state session">
+              🗂️ 已仅保留本次登录的历史记录（关闭页面或退出后清除）
+            </p>
+          </div>
+          <a-button type="primary" size="large" class="confirm-btn" @click="openConfirm">
+            ✅ 确认行程
+          </a-button>
+        </div>
       </div>
     </div>
 
@@ -352,6 +367,42 @@
       </template>
       <a-button type="primary" @click="goBack">返回首页创建行程</a-button>
     </a-empty>
+
+    <!-- 确认行程弹窗 -->
+    <a-modal
+      v-model:open="confirmVisible"
+      title="确认行程"
+      :footer="null"
+      :mask-closable="!confirming"
+      :closable="!confirming"
+      width="620px"
+      centered
+    >
+      <div class="trip-confirm-modal">
+        <p class="trip-confirm-tip">请选择保存方式：</p>
+        <div
+          class="trip-confirm-option"
+          :class="{ disabled: confirming }"
+          @click="confirmDownloadAndSave"
+        >
+          <div class="trip-confirm-opt-title">⬇️ 下载到本地并保存历史记录</div>
+          <div class="trip-confirm-opt-desc">
+            下载 <code>.triphist.json</code> 历史存档（含全部版本）和行程单（图片 + PDF），并保存到「我的行程」，下次登录仍可查看。
+          </div>
+        </div>
+        <div
+          class="trip-confirm-option"
+          :class="{ disabled: confirming }"
+          @click="confirmSessionOnly"
+        >
+          <div class="trip-confirm-opt-title">🗂️ 仅保留历史记录</div>
+          <div class="trip-confirm-opt-desc">
+            不下载文件，只在本网站保留本次登录期间的记录；* 本网站记录仅本次登入，关闭页面或退出后清除。
+          </div>
+        </div>
+        <p v-if="confirming" class="trip-confirm-loading">⏳ 正在生成下载文件并保存，请稍候…</p>
+      </div>
+    </a-modal>
 
     <!-- 回到顶部按钮 -->
     <a-back-top :visibility-height="300">
@@ -372,7 +423,14 @@ import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import type { TripPlan, TripFormData, Attraction } from '@/types'
 import { generateTripPlan } from '@/services/api'
-import { generateTripId, saveTripHistory, buildTripTitle } from '@/services/history'
+import {
+  generateTripId,
+  saveTripHistory,
+  saveSessionHistory,
+  downloadHistoryFile,
+  buildTripTitle,
+  type TripHistoryRecord
+} from '@/services/history'
 
 const router = useRouter()
 const tripPlan = ref<TripPlan | null>(null)
@@ -421,64 +479,91 @@ const versionList = computed(() =>
   Object.keys(versions.value).map(Number).sort((a, b) => a - b)
 )
 
-// 把当前行程（含全部版本）写入本地历史；同一 tripId 始终覆盖同一条记录
-const saveToHistory = async (): Promise<boolean> => {
-  if (!tripPlan.value || !versionList.value.length) return false
-  try {
-    if (!tripId.value) {
-      tripId.value = sessionStorage.getItem('tripId') || generateTripId()
-      sessionStorage.setItem('tripId', tripId.value)
-    }
-    const now = new Date().toISOString()
-    const times = { ...versionTimes.value }
-    for (const n of versionList.value) {
-      if (!times[n]) times[n] = now
-    }
-    const versionRecords = versionList.value.map((no) => ({
+// 构建当前行程（含全部版本）的历史记录对象；同一 tripId 始终对应同一条记录
+const buildHistoryRecord = (): TripHistoryRecord | null => {
+  if (!tripPlan.value || !versionList.value.length) return null
+  if (!tripId.value) {
+    tripId.value = sessionStorage.getItem('tripId') || generateTripId()
+    sessionStorage.setItem('tripId', tripId.value)
+  }
+  const now = new Date().toISOString()
+  const times = { ...versionTimes.value }
+  for (const n of versionList.value) {
+    if (!times[n]) times[n] = now
+  }
+  return {
+    id: tripId.value,
+    title: buildTripTitle(tripRequest.value, tripPlan.value),
+    request: tripRequest.value ? JSON.parse(JSON.stringify(tripRequest.value)) : null,
+    versions: versionList.value.map((no) => ({
       no,
       plan: JSON.parse(JSON.stringify(versions.value[no])),
       feedback: versionFeedbacks.value[no] || '',
       createdAt: times[no]
-    }))
-    await saveTripHistory({
-      id: tripId.value,
-      title: buildTripTitle(tripRequest.value, tripPlan.value),
-      request: tripRequest.value ? JSON.parse(JSON.stringify(tripRequest.value)) : null,
-      versions: versionRecords,
-      currentVersion: currentVersion.value,
-      createdAt: times[1] || now,
-      updatedAt: now
-    })
-    return true
-  } catch (e) {
-    console.warn('保存本地历史失败', e)
-    return false
+    })),
+    currentVersion: currentVersion.value,
+    createdAt: times[1] || now,
+    updatedAt: now
   }
 }
 
-const handlePageHide = () => {
-  void saveToHistory()
+// ===== 确认行程：生成后先不写入持久历史，由用户确认选择处理方式 =====
+type ConfirmState = '' | 'saved' | 'session'
+const confirmVisible = ref(false)
+const confirming = ref(false)
+const confirmState = ref<ConfirmState>('')
+
+const openConfirm = () => {
+  confirmVisible.value = true
 }
 
-const handleVisibilityChange = () => {
-  if (document.visibilityState === 'hidden') void saveToHistory()
-}
+const safeFileName = (s: string) =>
+  (s || '行程').replace(/[\\/:*?"<>|\s·]+/g, '_').slice(0, 60)
 
-// 显式确认满意：存入历史并提示
-const confirmSatisfied = async () => {
-  const ok = await saveToHistory()
-  if (ok) {
-    message.success('已存入「我的行程」，可在顶部导航查看')
-  } else {
-    message.error('保存失败，请检查浏览器是否禁用了本地存储')
+// 选项一：下载到本地（历史存档 + 图片 + PDF）并保存历史记录（持久，下次登录仍可见）
+const confirmDownloadAndSave = async () => {
+  if (confirming.value) return
+  const record = buildHistoryRecord()
+  if (!record) {
+    message.error('行程数据为空，无法保存')
+    return
   }
+  confirming.value = true
+  try {
+    // 1) 保存到本设备历史（IndexedDB）
+    await saveTripHistory(record)
+    // 2) 下载 .triphist.json 历史存档（含全部版本）
+    downloadHistoryFile([record], `${safeFileName(record.title)}.triphist.json`)
+    // 3) 下载行程单：图片 + PDF
+    await exportAsImage()
+    await exportAsPDF()
+    confirmState.value = 'saved'
+    confirmVisible.value = false
+    message.success('已下载历史存档与行程单，并保存到「我的行程」')
+  } catch (e: any) {
+    console.error('确认行程失败:', e)
+    message.error('保存或下载失败：' + (e?.message || '请重试'))
+  } finally {
+    confirming.value = false
+  }
+}
+
+// 选项二：仅保留历史记录（本次登录有效，不下载、不写入持久历史）
+const confirmSessionOnly = () => {
+  const record = buildHistoryRecord()
+  if (!record) {
+    message.error('行程数据为空，无法保留')
+    return
+  }
+  saveSessionHistory(record)
+  confirmState.value = 'session'
+  confirmVisible.value = false
+  message.success('已仅保留本次登录的历史记录（关闭页面或退出后清除）')
 }
 
 onMounted(async () => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
-  window.addEventListener('pagehide', handlePageHide)
-  document.addEventListener('visibilitychange', handleVisibilityChange)
   const data = sessionStorage.getItem('tripPlan')
   if (data) {
     tripPlan.value = JSON.parse(data)
@@ -508,16 +593,11 @@ onMounted(async () => {
     await nextTick()
     initMap()
     loadAttractionPhotos()
-    // 兜底：确保本条历史与当前会话状态一致
-    void saveToHistory()
   }
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', updateViewport)
-  window.removeEventListener('pagehide', handlePageHide)
-  document.removeEventListener('visibilitychange', handleVisibilityChange)
-  void saveToHistory()
 })
 
 const persistVersions = () => {
@@ -528,7 +608,6 @@ const persistVersions = () => {
   if (tripPlan.value) {
     sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
   }
-  void saveToHistory()
 }
 
 // 切换查看某一页版本
@@ -572,7 +651,8 @@ const regenerate = async () => {
       tripPlan.value = JSON.parse(JSON.stringify(response.data))
       feedbackText.value = ''
       persistVersions()
-      message.success(`第 ${next} 版生成成功！`)
+      confirmState.value = ''
+      message.success(`第 ${next} 版生成成功！确认满意后请点下方「确认行程」保存或下载`)
       await nextTick()
       if (map) { map.destroy(); map = null }
       initMap()
@@ -587,9 +667,7 @@ const regenerate = async () => {
   }
 }
 
-const goBack = async () => {
-  // 离开前落一次最终状态（多版本一起归档）
-  await saveToHistory()
+const goBack = () => {
   router.push('/')
 }
 
@@ -613,10 +691,11 @@ const toggleEditMode = () => {
 // 保存修改
 const saveChanges = () => {
   editMode.value = false
-  // 写回当前版本并同步到 sessionStorage 与本地历史
+  // 写回当前版本并同步到 sessionStorage（未确认前只保留本次登录）
   if (tripPlan.value) {
     versions.value[currentVersion.value] = JSON.parse(JSON.stringify(tripPlan.value))
     persistVersions()
+    confirmState.value = ''
   }
   message.success('修改已保存')
 
@@ -892,9 +971,11 @@ const exportAsImage = async () => {
     link.click()
 
     message.success({ content: '图片导出成功!', key: 'export' })
+    return true
   } catch (error: any) {
     console.error('导出图片失败:', error)
     message.error({ content: `导出图片失败: ${error.message}`, key: 'export' })
+    return false
   }
 }
 
@@ -1049,9 +1130,11 @@ const exportAsPDF = async () => {
     pdf.save(`旅行计划_${tripPlan.value?.city}_${new Date().getTime()}.pdf`)
 
     message.success({ content: 'PDF导出成功!', key: 'export' })
+    return true
   } catch (error: any) {
     console.error('导出PDF失败:', error)
     message.error({ content: `导出PDF失败: ${error.message}`, key: 'export' })
+    return false
   }
 }
 
@@ -1759,6 +1842,69 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   }
 }
 
+/* 确认行程区（页面底部） */
+.confirm-section {
+  margin-top: 24px;
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid #e2ebf6;
+  box-shadow: 0 6px 24px rgba(31, 45, 61, 0.08);
+  padding: 24px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.confirm-info {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.confirm-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #1f2d3d;
+  margin-bottom: 6px;
+}
+
+.confirm-desc {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.confirm-state {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirm-state.saved {
+  color: #389e0d;
+}
+
+.confirm-state.session {
+  color: #d48806;
+}
+
+.confirm-btn {
+  height: 48px;
+  padding: 0 34px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 24px;
+  border: none;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  box-shadow: 0 8px 20px rgba(102, 126, 234, 0.35);
+}
+
+.confirm-btn:hover {
+  background: linear-gradient(135deg, #7b8ff0 0%, #8a63bb 100%) !important;
+}
+
 /* 响应式设计 */
 @media (max-width: 992px) {
   .content-wrapper {
@@ -1884,6 +2030,86 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
     height: 44px;
     min-width: 0;
   }
+
+  /* 确认行程区适配手机 */
+  .confirm-section {
+    margin-top: 16px;
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .confirm-title {
+    font-size: 17px;
+  }
+
+  .confirm-desc {
+    font-size: 12px;
+  }
+
+  .confirm-btn {
+    width: 100%;
+    height: 44px;
+    font-size: 15px;
+  }
+}
+</style>
+
+<style>
+/* 确认行程弹窗（a-modal 挂载在 body 下，使用非 scoped 样式） */
+.trip-confirm-modal .trip-confirm-tip {
+  margin: 0 0 12px;
+  color: #4b5563;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.trip-confirm-modal .trip-confirm-option {
+  border: 1px solid #dbe4f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  background: #fafcff;
+  transition: all 0.18s ease;
+}
+
+.trip-confirm-modal .trip-confirm-option:hover {
+  border-color: #7c8ff0;
+  background: #f2f6ff;
+  box-shadow: 0 4px 14px rgba(102, 126, 234, 0.16);
+}
+
+.trip-confirm-modal .trip-confirm-option.disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.trip-confirm-modal .trip-confirm-opt-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1f2d3d;
+  margin-bottom: 6px;
+}
+
+.trip-confirm-modal .trip-confirm-opt-desc {
+  font-size: 13px;
+  color: #6b7280;
+  line-height: 1.7;
+}
+
+.trip-confirm-modal .trip-confirm-opt-desc code {
+  background: #eef2f7;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 12px;
+  color: #6d28d9;
+}
+
+.trip-confirm-modal .trip-confirm-loading {
+  margin: 4px 0 0;
+  color: #4c51bf;
+  font-size: 13px;
+  font-weight: 600;
 }
 </style>
 

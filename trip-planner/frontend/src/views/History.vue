@@ -19,8 +19,8 @@
           <a-button @click="goHome">✈️ 新行程</a-button>
           <a-button @click="openPaste">📋 粘贴导入</a-button>
           <a-button @click="triggerImport">📂 导入文件</a-button>
-          <a-button :disabled="!records.length" @click="exportAll">📤 导出全部</a-button>
-          <a-button danger :disabled="!records.length" @click="confirmClear">🗑️ 清空</a-button>
+          <a-button :disabled="!records.length && !sessionRecords.length" @click="exportAll">📤 导出全部</a-button>
+          <a-button danger :disabled="!records.length && !sessionRecords.length" @click="confirmClear">🗑️ 清空</a-button>
           <input
             ref="fileInput"
             type="file"
@@ -37,61 +37,126 @@
       </div>
 
       <a-spin :spinning="loading">
-        <div v-if="records.length" class="history-stats">
-          共 {{ records.length }} 条行程 · {{ totalVersions }} 个版本 · 仅保存在本设备
+        <div v-if="records.length || sessionRecords.length" class="history-stats">
+          共 {{ records.length }} 条已保存行程 · {{ totalVersions }} 个版本 · 仅保存在本设备
+          <span v-if="sessionRecords.length"> · 本次登录临时记录 {{ sessionRecords.length }} 条</span>
         </div>
 
-        <!-- 历史列表 -->
-        <div v-if="records.length" class="history-list">
-          <a-card
-            v-for="rec in records"
-            :key="rec.id"
-            class="history-card"
-            :bordered="false"
-          >
-            <div class="card-main">
-              <div class="card-info">
-                <div class="card-title">{{ rec.title }}</div>
-                <div class="card-meta">
-                  <span>🕒 更新于 {{ formatTime(rec.updatedAt) }}</span>
-                  <span v-if="rec.request?.preferences?.length">
-                    · 🏷️ {{ rec.request.preferences.join(' / ') }}
-                  </span>
-                  <span v-if="rec.request?.transportation">· 🚇 {{ rec.request.transportation }}</span>
-                  <span v-if="rec.request?.accommodation">· 🏨 {{ rec.request.accommodation }}</span>
+        <!-- 本次登录临时记录（仅本次会话有效） -->
+        <div v-if="sessionRecords.length" class="session-section">
+          <div class="section-head">
+            <span class="section-title">🕐 本次登录临时记录</span>
+            <span class="section-sub">* 本网站记录仅本次登入，关闭页面或退出后清除</span>
+          </div>
+          <div class="history-list">
+            <a-card
+              v-for="rec in sessionRecords"
+              :key="rec.id"
+              class="history-card session-card"
+              :bordered="false"
+            >
+              <div class="card-main">
+                <div class="card-info">
+                  <div class="card-title">
+                    {{ rec.title }}
+                    <span class="temp-badge">本次登录</span>
+                  </div>
+                  <div class="card-meta">
+                    <span>🕒 更新于 {{ formatTime(rec.updatedAt) }}</span>
+                    <span v-if="rec.request?.preferences?.length">
+                      · 🏷️ {{ rec.request.preferences.join(' / ') }}
+                    </span>
+                    <span v-if="rec.request?.transportation">· 🚇 {{ rec.request.transportation }}</span>
+                    <span v-if="rec.request?.accommodation">· 🏨 {{ rec.request.accommodation }}</span>
+                  </div>
+                </div>
+                <div class="card-actions">
+                  <a-button type="primary" size="small" @click="openRecord(rec)">查看</a-button>
+                  <a-button size="small" @click="exportOne(rec)">导出</a-button>
+                  <a-popconfirm
+                    :title="`删除「${rec.title}」？删除后不可恢复`"
+                    ok-text="删除"
+                    cancel-text="取消"
+                    @confirm="remove(rec.id)"
+                  >
+                    <a-button size="small" danger>删除</a-button>
+                  </a-popconfirm>
                 </div>
               </div>
-              <div class="card-actions">
-                <a-button type="primary" size="small" @click="openRecord(rec)">查看</a-button>
-                <a-button size="small" @click="exportOne(rec)">导出</a-button>
-                <a-popconfirm
-                  :title="`删除「${rec.title}」？删除后不可恢复`"
-                  ok-text="删除"
-                  cancel-text="取消"
-                  @confirm="remove(rec.id)"
+              <div class="version-row">
+                <span class="version-label">版本</span>
+                <span
+                  v-for="v in sortedVersions(rec)"
+                  :key="v.no"
+                  class="version-chip"
+                  :class="{ active: v.no === rec.currentVersion }"
+                  :title="v.feedback ? `修改要求：${v.feedback}` : '初始生成'"
+                  @click="openRecord(rec, v.no)"
                 >
-                  <a-button size="small" danger>删除</a-button>
-                </a-popconfirm>
+                  第{{ v.no }}版<span v-if="v.feedback" class="chip-fb"> · 修订</span>
+                </span>
               </div>
-            </div>
-            <div class="version-row">
-              <span class="version-label">版本</span>
-              <span
-                v-for="v in sortedVersions(rec)"
-                :key="v.no"
-                class="version-chip"
-                :class="{ active: v.no === rec.currentVersion }"
-                :title="v.feedback ? `修改要求：${v.feedback}` : '初始生成'"
-                @click="openRecord(rec, v.no)"
-              >
-                第{{ v.no }}版<span v-if="v.feedback" class="chip-fb"> · 修订</span>
-              </span>
-            </div>
-          </a-card>
+            </a-card>
+          </div>
+        </div>
+
+        <!-- 已保存的行程 -->
+        <div v-if="records.length" class="saved-section">
+          <div v-if="sessionRecords.length" class="section-head">
+            <span class="section-title">💾 已保存的行程</span>
+            <span class="section-sub">保存在本设备浏览器，下次打开仍可查看</span>
+          </div>
+          <div class="history-list">
+            <a-card
+              v-for="rec in records"
+              :key="rec.id"
+              class="history-card"
+              :bordered="false"
+            >
+              <div class="card-main">
+                <div class="card-info">
+                  <div class="card-title">{{ rec.title }}</div>
+                  <div class="card-meta">
+                    <span>🕒 更新于 {{ formatTime(rec.updatedAt) }}</span>
+                    <span v-if="rec.request?.preferences?.length">
+                      · 🏷️ {{ rec.request.preferences.join(' / ') }}
+                    </span>
+                    <span v-if="rec.request?.transportation">· 🚇 {{ rec.request.transportation }}</span>
+                    <span v-if="rec.request?.accommodation">· 🏨 {{ rec.request.accommodation }}</span>
+                  </div>
+                </div>
+                <div class="card-actions">
+                  <a-button type="primary" size="small" @click="openRecord(rec)">查看</a-button>
+                  <a-button size="small" @click="exportOne(rec)">导出</a-button>
+                  <a-popconfirm
+                    :title="`删除「${rec.title}」？删除后不可恢复`"
+                    ok-text="删除"
+                    cancel-text="取消"
+                    @confirm="remove(rec.id)"
+                  >
+                    <a-button size="small" danger>删除</a-button>
+                  </a-popconfirm>
+                </div>
+              </div>
+              <div class="version-row">
+                <span class="version-label">版本</span>
+                <span
+                  v-for="v in sortedVersions(rec)"
+                  :key="v.no"
+                  class="version-chip"
+                  :class="{ active: v.no === rec.currentVersion }"
+                  :title="v.feedback ? `修改要求：${v.feedback}` : '初始生成'"
+                  @click="openRecord(rec, v.no)"
+                >
+                  第{{ v.no }}版<span v-if="v.feedback" class="chip-fb"> · 修订</span>
+                </span>
+              </div>
+            </a-card>
+          </div>
         </div>
 
         <!-- 空状态 -->
-        <a-empty v-else-if="!loading" class="history-empty">
+        <a-empty v-if="!loading && !records.length && !sessionRecords.length" class="history-empty">
           <template #description>
             <div class="empty-title">还没有保存过行程</div>
             <div class="empty-sub">
@@ -139,6 +204,9 @@ import {
   listTripHistory,
   deleteTripHistory,
   clearTripHistory,
+  listSessionHistory,
+  deleteSessionHistory,
+  clearSessionHistory,
   importHistoryText,
   downloadHistoryFile,
   type TripHistoryRecord
@@ -146,6 +214,7 @@ import {
 
 const router = useRouter()
 const records = ref<TripHistoryRecord[]>([])
+const sessionRecords = ref<TripHistoryRecord[]>([])
 const loading = ref(false)
 const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -161,6 +230,7 @@ const load = async () => {
   loading.value = true
   try {
     records.value = await listTripHistory()
+    sessionRecords.value = listSessionHistory()
   } finally {
     loading.value = false
   }
@@ -216,29 +286,36 @@ const exportOne = (rec: TripHistoryRecord) => {
 }
 
 const exportAll = () => {
-  if (!records.value.length) return
-  downloadHistoryFile(records.value)
-  message.success(`已导出全部 ${records.value.length} 条行程历史`)
+  // 导出全部：已保存 + 本次登录临时记录（同 id 只保留一份）
+  const map = new Map<string, TripHistoryRecord>()
+  for (const r of records.value) map.set(r.id, r)
+  for (const r of sessionRecords.value) map.set(r.id, r)
+  const all = [...map.values()]
+  if (!all.length) return
+  downloadHistoryFile(all)
+  message.success(`已导出全部 ${all.length} 条行程历史`)
 }
 
 // ============ 删除 / 清空 ============
 
 const remove = async (id: string) => {
   await deleteTripHistory(id)
+  deleteSessionHistory(id)
   await load()
   message.success('已删除')
 }
 
 const confirmClear = () => {
-  if (!records.value.length) return
+  if (!records.value.length && !sessionRecords.value.length) return
   Modal.confirm({
     title: '清空全部行程历史？',
-    content: '将删除本设备上保存的所有行程记录，且不可恢复。建议先点「导出全部」备份。',
+    content: '将删除本设备上保存的所有行程记录（含本次登录临时记录），且不可恢复。建议先点「导出全部」备份。',
     okText: '清空',
     okType: 'danger',
     cancelText: '取消',
     async onOk() {
       await clearTripHistory()
+      clearSessionHistory()
       await load()
       message.success('已清空')
     }
@@ -402,6 +479,48 @@ const formatTime = (iso?: string) => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.session-section,
+.saved-section {
+  margin-bottom: 24px;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.section-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2d3d;
+}
+
+.section-sub {
+  font-size: 12px;
+  color: #8a94a6;
+}
+
+.session-card {
+  background: #fffdf7;
+  border: 1px dashed #ffd591;
+}
+
+.temp-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #d46b08;
+  background: #fff7e6;
+  border: 1px solid #ffd591;
+  vertical-align: middle;
 }
 
 .history-card {

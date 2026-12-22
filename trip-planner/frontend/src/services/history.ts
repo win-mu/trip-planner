@@ -187,6 +187,64 @@ export async function clearTripHistory(): Promise<void> {
   lsWrite([])
 }
 
+// ============ 本次登录（会话级）临时历史 ============
+// 「仅保留历史记录」的记录只放 sessionStorage：刷新保留，关闭页面/退出后清除。
+
+const SESSION_KEY = 'trip_session_history_records'
+
+function sessionStore(): Storage | null {
+  try {
+    if (typeof sessionStorage === 'undefined') return null
+    return sessionStorage
+  } catch {
+    return null
+  }
+}
+
+export function listSessionHistory(): TripHistoryRecord[] {
+  const ss = sessionStore()
+  if (!ss) return []
+  try {
+    const raw = ss.getItem(SESSION_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? sortByUpdated(list) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveSessionHistory(record: TripHistoryRecord): void {
+  const ss = sessionStore()
+  if (!ss) return
+  const list = listSessionHistory().filter((r) => r.id !== record.id)
+  list.push(record)
+  try {
+    ss.setItem(SESSION_KEY, JSON.stringify(sortByUpdated(list)))
+  } catch (e) {
+    console.warn('[history] 写入会话历史失败', e)
+  }
+}
+
+export function deleteSessionHistory(id: string): void {
+  const ss = sessionStore()
+  if (!ss) return
+  try {
+    ss.setItem(SESSION_KEY, JSON.stringify(listSessionHistory().filter((r) => r.id !== id)))
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearSessionHistory(): void {
+  const ss = sessionStore()
+  if (!ss) return
+  try {
+    ss.removeItem(SESSION_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
 // ============ 工具 ============
 
 /** 生成一条新行程的 id */

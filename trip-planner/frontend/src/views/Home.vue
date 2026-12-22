@@ -202,7 +202,7 @@
 
         <!-- 本地保存说明 -->
         <p class="local-save-tip">
-          💾 规划记录默认保存在当前设备浏览器本地（不上传服务器），可在顶部「🕘 我的行程」查看；清除浏览器数据会丢失，换设备请导出文件迁移
+          💾 生成后请在结果页点「确认行程」：下载到本地并保存历史记录，或仅保留本次登录的历史记录（未确认前本网站记录仅本次登入）
         </p>
 
         <!-- 加载进度条 -->
@@ -232,7 +232,7 @@ import { ref, reactive, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { generateTripPlan } from '@/services/api'
-import { generateTripId, saveTripHistory, buildTripTitle } from '@/services/history'
+import { generateTripId } from '@/services/history'
 import type { TripFormData } from '@/types'
 import type { Dayjs } from 'dayjs'
 
@@ -328,22 +328,12 @@ const handleSubmit = async () => {
       sessionStorage.setItem('tripRequest', JSON.stringify(requestData))
       sessionStorage.setItem('tripVersions', JSON.stringify({ 1: response.data }))
 
-      // 新建一条本地历史记录（tripId 贯穿同一趟行程的所有版本）
+      // 只写入本次会话数据；生成后不自动持久保存，需在结果页点「确认行程」选择处理方式
       const now = new Date().toISOString()
-      const tripId = generateTripId()
-      sessionStorage.setItem('tripId', tripId)
+      sessionStorage.setItem('tripId', generateTripId())
       sessionStorage.setItem('tripVersionFeedbacks', JSON.stringify({}))
       sessionStorage.setItem('tripVersionTimes', JSON.stringify({ 1: now }))
       sessionStorage.setItem('tripVersionCurrent', '1')
-      saveTripHistory({
-        id: tripId,
-        title: buildTripTitle(requestData, response.data),
-        request: requestData,
-        versions: [{ no: 1, plan: response.data, feedback: '', createdAt: now }],
-        currentVersion: 1,
-        createdAt: now,
-        updatedAt: now
-      }).catch((e) => console.warn('保存本地历史失败', e))
 
       message.success('旅行计划生成成功!')
 
