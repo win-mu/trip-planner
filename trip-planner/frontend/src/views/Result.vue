@@ -32,6 +32,10 @@
             📥 导出行程 <DownOutlined />
           </a-button>
         </a-dropdown>
+
+        <a-button v-if="!editMode" type="default" @click="confirmSatisfied">
+          ✅ 存入历史
+        </a-button>
       </a-space>
     </div>
 
@@ -362,6 +366,7 @@ import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import type { TripPlan, TripFormData, Attraction } from '@/types'
 import { generateTripPlan } from '@/services/api'
+import { generateTripId, saveTripHistory, buildTripTitle } from '@/services/history'
 
 const router = useRouter()
 const tripPlan = ref<TripPlan | null>(null)
@@ -404,13 +409,70 @@ const feedbackText = ref('')
 const regenerating = ref(false)
 const tripRequest = ref<TripFormData | null>(null)
 const versionFeedbacks = ref<Record<number, string>>({})  // 每版对应的修改要求
+const versionTimes = ref<Record<number, string>>({})  // 每版的生成时间
+const tripId = ref('')  // 本地历史记录 id（同一趟行程不变）
 const versionList = computed(() =>
   Object.keys(versions.value).map(Number).sort((a, b) => a - b)
 )
 
+// 把当前行程（含全部版本）写入本地历史；同一 tripId 始终覆盖同一条记录
+const saveToHistory = async (): Promise<boolean> => {
+  if (!tripPlan.value || !versionList.value.length) return false
+  try {
+    if (!tripId.value) {
+      tripId.value = sessionStorage.getItem('tripId') || generateTripId()
+      sessionStorage.setItem('tripId', tripId.value)
+    }
+    const now = new Date().toISOString()
+    const times = { ...versionTimes.value }
+    for (const n of versionList.value) {
+      if (!times[n]) times[n] = now
+    }
+    const versionRecords = versionList.value.map((no) => ({
+      no,
+      plan: JSON.parse(JSON.stringify(versions.value[no])),
+      feedback: versionFeedbacks.value[no] || '',
+      createdAt: times[no]
+    }))
+    await saveTripHistory({
+      id: tripId.value,
+      title: buildTripTitle(tripRequest.value, tripPlan.value),
+      request: tripRequest.value ? JSON.parse(JSON.stringify(tripRequest.value)) : null,
+      versions: versionRecords,
+      currentVersion: currentVersion.value,
+      createdAt: times[1] || now,
+      updatedAt: now
+    })
+    return true
+  } catch (e) {
+    console.warn('保存本地历史失败', e)
+    return false
+  }
+}
+
+const handlePageHide = () => {
+  void saveToHistory()
+}
+
+const handleVisibilityChange = () => {
+  if (document.visibilityState === 'hidden') void saveToHistory()
+}
+
+// 显式确认满意：存入历史并提示
+const confirmSatisfied = async () => {
+  const ok = await saveToHistory()
+  if (ok) {
+    message.success('已存入「我的行程」，可在顶部导航查看')
+  } else {
+    message.error('保存失败，请检查浏览器是否禁用了本地存储')
+  }
+}
+
 onMounted(async () => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
+  window.addEventListener('pagehide', handlePageHide)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   const data = sessionStorage.getItem('tripPlan')
   if (data) {
     tripPlan.value = JSON.parse(data)
@@ -421,24 +483,46 @@ onMounted(async () => {
     if (req) tripRequest.value = JSON.parse(req)
     const fb = sessionStorage.getItem('tripVersionFeedbacks')
     if (fb) versionFeedbacks.value = JSON.parse(fb)
-    currentVersion.value = Math.max(...Object.keys(versions.value).map(Number))
+    const vt = sessionStorage.getItem('tripVersionTimes')
+    if (vt) versionTimes.value = JSON.parse(vt)
+    const savedId = sessionStorage.getItem('tripId')
+    if (savedId) tripId.value = savedId
+    else {
+      tripId.value = generateTripId()
+      sessionStorage.setItem('tripId', tripId.value)
+    }
+    // 恢复上次查看的版本（从历史页打开某版时生效），否则显示最新一版
+    const savedCur = Number(sessionStorage.getItem('tripVersionCurrent') || 0)
+    const maxNo = Math.max(...Object.keys(versions.value).map(Number))
+    currentVersion.value = savedCur && versions.value[savedCur] ? savedCur : maxNo
+    if (versions.value[currentVersion.value]) {
+      tripPlan.value = JSON.parse(JSON.stringify(versions.value[currentVersion.value]))
+    }
     // 等待DOM渲染完成后初始化地图
     await nextTick()
     initMap()
     loadAttractionPhotos()
+    // 兜底：确保本条历史与当前会话状态一致
+    void saveToHistory()
   }
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', updateViewport)
+  window.removeEventListener('pagehide', handlePageHide)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  void saveToHistory()
 })
 
 const persistVersions = () => {
   sessionStorage.setItem('tripVersions', JSON.stringify(versions.value))
   sessionStorage.setItem('tripVersionFeedbacks', JSON.stringify(versionFeedbacks.value))
+  sessionStorage.setItem('tripVersionTimes', JSON.stringify(versionTimes.value))
+  sessionStorage.setItem('tripVersionCurrent', String(currentVersion.value))
   if (tripPlan.value) {
     sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
   }
+  void saveToHistory()
 }
 
 // 切换查看某一页版本
@@ -446,7 +530,7 @@ const switchVersion = async (n: number) => {
   if (n === currentVersion.value || !versions.value[n]) return
   currentVersion.value = n
   tripPlan.value = JSON.parse(JSON.stringify(versions.value[n]))
-  sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
+  persistVersions()
   await nextTick()
   if (map) { map.destroy(); map = null }
   initMap()
@@ -478,6 +562,7 @@ const regenerate = async () => {
       versions.value[next] = response.data
       versionFeedbacks.value[next] = fb
       currentVersion.value = next
+      versionTimes.value[next] = new Date().toISOString()
       tripPlan.value = JSON.parse(JSON.stringify(response.data))
       feedbackText.value = ''
       persistVersions()
@@ -496,7 +581,9 @@ const regenerate = async () => {
   }
 }
 
-const goBack = () => {
+const goBack = async () => {
+  // 离开前落一次最终状态（多版本一起归档）
+  await saveToHistory()
   router.push('/')
 }
 
@@ -520,11 +607,10 @@ const toggleEditMode = () => {
 // 保存修改
 const saveChanges = () => {
   editMode.value = false
-  // 更新sessionStorage（同时写回当前版本）
+  // 写回当前版本并同步到 sessionStorage 与本地历史
   if (tripPlan.value) {
-    sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
     versions.value[currentVersion.value] = JSON.parse(JSON.stringify(tripPlan.value))
-    sessionStorage.setItem('tripVersions', JSON.stringify(versions.value))
+    persistVersions()
   }
   message.success('修改已保存')
 

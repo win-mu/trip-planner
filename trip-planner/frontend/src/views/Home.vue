@@ -227,6 +227,7 @@ import { ref, reactive, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { generateTripPlan } from '@/services/api'
+import { generateTripId, saveTripHistory, buildTripTitle } from '@/services/history'
 import type { TripFormData } from '@/types'
 import type { Dayjs } from 'dayjs'
 
@@ -321,6 +322,23 @@ const handleSubmit = async () => {
       sessionStorage.setItem('tripPlan', JSON.stringify(response.data))
       sessionStorage.setItem('tripRequest', JSON.stringify(requestData))
       sessionStorage.setItem('tripVersions', JSON.stringify({ 1: response.data }))
+
+      // 新建一条本地历史记录（tripId 贯穿同一趟行程的所有版本）
+      const now = new Date().toISOString()
+      const tripId = generateTripId()
+      sessionStorage.setItem('tripId', tripId)
+      sessionStorage.setItem('tripVersionFeedbacks', JSON.stringify({}))
+      sessionStorage.setItem('tripVersionTimes', JSON.stringify({ 1: now }))
+      sessionStorage.setItem('tripVersionCurrent', '1')
+      saveTripHistory({
+        id: tripId,
+        title: buildTripTitle(requestData, response.data),
+        request: requestData,
+        versions: [{ no: 1, plan: response.data, feedback: '', createdAt: now }],
+        currentVersion: 1,
+        createdAt: now,
+        updatedAt: now
+      }).catch((e) => console.warn('保存本地历史失败', e))
 
       message.success('旅行计划生成成功!')
 
