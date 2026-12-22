@@ -87,35 +87,36 @@
     </div>
 
     <div v-if="tripPlan" class="content-wrapper">
-      <!-- 顶部行程导航 -->
+      <!-- 顶部分页切换：合并为 行程 / 预算·地图·天气 两页 -->
       <nav class="trip-nav">
-        <a-menu mode="horizontal" :selected-keys="[activeSection]" @click="scrollToSection">
-          <a-menu-item key="overview">
-            <span>📋 行程概览</span>
-          </a-menu-item>
-          <a-menu-item key="budget" v-if="tripPlan.budget">
-            <span>💰 预算明细</span>
-          </a-menu-item>
-          <a-menu-item key="map">
-            <span>📍 景点地图</span>
-          </a-menu-item>
-          <a-sub-menu key="days" title="📅 每日行程">
-            <a-menu-item v-for="(day, index) in tripPlan.days" :key="`day-${index}`">
-              第{{ day.day_index + 1 }}天
-            </a-menu-item>
-          </a-sub-menu>
-          <a-menu-item key="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0">
-            <span>🌤️ 天气信息</span>
-          </a-menu-item>
-        </a-menu>
+        <div class="trip-tabs" role="tablist">
+          <button
+            type="button"
+            class="trip-tab"
+            :class="{ active: activePage === 'itinerary' }"
+            role="tab"
+            :aria-selected="activePage === 'itinerary'"
+            @click="switchPage('itinerary')"
+          >
+            📅 行程
+          </button>
+          <button
+            type="button"
+            class="trip-tab"
+            :class="{ active: activePage === 'info' }"
+            role="tab"
+            :aria-selected="activePage === 'info'"
+            @click="switchPage('info')"
+          >
+            💰 预算 · 📍 地图 · 🌤️ 天气
+          </button>
+        </div>
       </nav>
 
       <!-- 主内容区 -->
       <div class="main-content">
-        <!-- 顶部信息区:左侧概览+预算,右侧地图 -->
-        <div class="top-info-section">
-          <!-- 左侧:行程概览和预算明细 -->
-          <div class="left-info">
+        <!-- 分页一：行程（行程概览 + 每日行程） -->
+        <div v-show="activePage === 'itinerary'" class="page-pane">
             <!-- 行程概览 -->
             <a-card id="overview" :title="`${tripPlan.city}旅行计划`" :bordered="false" class="overview-card">
               <div class="overview-content">
@@ -129,41 +130,6 @@
                 </div>
               </div>
             </a-card>
-
-            <!-- 预算明细 -->
-            <a-card id="budget" v-if="tripPlan.budget" title="💰 预算明细" :bordered="false" class="budget-card">
-              <div class="budget-grid">
-                <div class="budget-item">
-                  <div class="budget-label">景点门票</div>
-                  <div class="budget-value">¥{{ tripPlan.budget.total_attractions }}</div>
-                </div>
-                <div class="budget-item">
-                  <div class="budget-label">酒店住宿</div>
-                  <div class="budget-value">¥{{ tripPlan.budget.total_hotels }}</div>
-                </div>
-                <div class="budget-item">
-                  <div class="budget-label">餐饮费用</div>
-                  <div class="budget-value">¥{{ tripPlan.budget.total_meals }}</div>
-                </div>
-                <div class="budget-item">
-                  <div class="budget-label">交通费用</div>
-                  <div class="budget-value">¥{{ tripPlan.budget.total_transportation }}</div>
-                </div>
-              </div>
-              <div class="budget-total">
-                <span class="total-label">预估总费用</span>
-                <span class="total-value">¥{{ tripPlan.budget.total }}</span>
-              </div>
-            </a-card>
-          </div>
-
-          <!-- 右侧:地图 -->
-          <div class="right-map">
-            <a-card id="map" title="📍 景点地图" :bordered="false" class="map-card">
-              <div id="amap-container" style="width: 100%; height: 100%"></div>
-            </a-card>
-          </div>
-        </div>
 
         <!-- 每日行程:可折叠 -->
         <a-card title="📅 每日行程" :bordered="false" class="days-card">
@@ -305,8 +271,48 @@
             </a-collapse-panel>
           </a-collapse>
         </a-card>
+        </div>
 
-        <a-card id="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0" title="天气信息" style="margin-top: 20px" :bordered="false">
+        <!-- 分页二：预算 · 地图 · 天气 -->
+        <div v-show="activePage === 'info'" class="page-pane">
+          <div class="top-info-section">
+            <div class="left-info">
+            <!-- 预算明细 -->
+            <a-card id="budget" v-if="tripPlan.budget" title="💰 预算明细" :bordered="false" class="budget-card">
+              <div class="budget-grid">
+                <div class="budget-item">
+                  <div class="budget-label">景点门票</div>
+                  <div class="budget-value">¥{{ tripPlan.budget.total_attractions }}</div>
+                </div>
+                <div class="budget-item">
+                  <div class="budget-label">酒店住宿</div>
+                  <div class="budget-value">¥{{ tripPlan.budget.total_hotels }}</div>
+                </div>
+                <div class="budget-item">
+                  <div class="budget-label">餐饮费用</div>
+                  <div class="budget-value">¥{{ tripPlan.budget.total_meals }}</div>
+                </div>
+                <div class="budget-item">
+                  <div class="budget-label">交通费用</div>
+                  <div class="budget-value">¥{{ tripPlan.budget.total_transportation }}</div>
+                </div>
+              </div>
+              <div class="budget-total">
+                <span class="total-label">预估总费用</span>
+                <span class="total-value">¥{{ tripPlan.budget.total }}</span>
+              </div>
+            </a-card>
+            </div>
+
+          <!-- 右侧:地图 -->
+          <div class="right-map">
+            <a-card id="map" title="📍 景点地图" :bordered="false" class="map-card">
+              <div id="amap-container" style="width: 100%; height: 100%"></div>
+            </a-card>
+          </div>
+        </div>
+
+        <a-card id="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0" title="🌤️ 天气信息" :bordered="false" class="weather-section-card">
         <a-list
           :data-source="tripPlan.weather_info"
           :grid="{ gutter: isMobile ? 8 : 16, column: isMobile ? 2 : 3 }"
@@ -337,6 +343,7 @@
           </template>
         </a-list>
         </a-card>
+        </div>
 
         <!-- 确认行程（仅新生成的行程显示；从「我的行程」历史记录打开时不显示） -->
         <div v-if="!editMode && !fromHistory" class="confirm-section">
@@ -438,7 +445,8 @@ const tripPlan = ref<TripPlan | null>(null)
 const editMode = ref(false)
 const originalPlan = ref<TripPlan | null>(null)
 const attractionPhotos = ref<Record<string, string>>({})
-const activeSection = ref('overview')
+type ResultPage = 'itinerary' | 'info'
+const activePage = ref<ResultPage>('itinerary') // 分页：行程 / 预算·地图·天气
 const activeDays = ref<number[]>([0]) // 默认展开第一天
 let map: any = null
 const isMobile = ref(false)
@@ -597,9 +605,9 @@ onMounted(async () => {
     if (versions.value[currentVersion.value]) {
       tripPlan.value = JSON.parse(JSON.stringify(versions.value[currentVersion.value]))
     }
-    // 等待DOM渲染完成后初始化地图
+    // 等待DOM渲染完成后：地图在「预算·地图·天气」分页可见时再初始化
     await nextTick()
-    initMap()
+    if (activePage.value === 'info') await initMap()
     loadAttractionPhotos()
   }
 })
@@ -625,8 +633,7 @@ const switchVersion = async (n: number) => {
   tripPlan.value = JSON.parse(JSON.stringify(versions.value[n]))
   persistVersions()
   await nextTick()
-  if (map) { map.destroy(); map = null }
-  initMap()
+  await refreshMap()
   loadAttractionPhotos()
 }
 
@@ -662,8 +669,7 @@ const regenerate = async () => {
       confirmState.value = ''
       message.success(`第 ${next} 版生成成功！确认满意后请点下方「确认行程」保存或下载`)
       await nextTick()
-      if (map) { map.destroy(); map = null }
-      initMap()
+      await refreshMap()
       loadAttractionPhotos()
     } else {
       message.error(response.message || '生成失败')
@@ -679,13 +685,36 @@ const goBack = () => {
   router.push('/')
 }
 
-// 滚动到指定区域
-const scrollToSection = ({ key }: { key: string }) => {
-  activeSection.value = key
-  const element = document.getElementById(key)
-  if (element) {
-    element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+// 分页切换：行程 / 预算·地图·天气（不再做页内下滑跳转）
+const switchPage = async (page: ResultPage) => {
+  if (activePage.value === page) return
+  activePage.value = page
+  window.scrollTo({ top: 0 })
+  if (page === 'info') {
+    await nextTick()
+    if (map) map.resize?.()
+    else await initMap()
   }
+}
+
+// 数据变化后刷新地图：只有当前处于「预算·地图·天气」分页时才立即重建
+const refreshMap = async () => {
+  if (map) {
+    map.destroy()
+    map = null
+  }
+  if (activePage.value === 'info') await initMap()
+}
+
+// 导出前确保地图已初始化（未打开过地图分页时临时切过去初始化再切回）
+const ensureMapForExport = async () => {
+  if (map) return
+  const prev = activePage.value
+  activePage.value = 'info'
+  await nextTick()
+  await initMap(true)
+  activePage.value = prev
+  await nextTick()
 }
 
 // 切换编辑模式
@@ -707,12 +736,9 @@ const saveChanges = () => {
   }
   message.success('修改已保存')
 
-  // 重新初始化地图以反映更改
-  if (map) {
-    map.destroy()
-  }
+  // 重新初始化地图以反映更改（若地图分页当前可见）
   nextTick(() => {
-    initMap()
+    refreshMap()
   })
 }
 
@@ -858,6 +884,9 @@ const exportAsImage = async () => {
       throw new Error('未找到内容元素')
     }
 
+    // 分页模式下：导出前确保地图已初始化
+    await ensureMapForExport()
+
     // 创建一个独立的容器
     const exportContainer = document.createElement('div')
     exportContainer.style.width = element.offsetWidth + 'px'
@@ -866,6 +895,11 @@ const exportAsImage = async () => {
 
     // 复制所有内容
     exportContainer.innerHTML = element.innerHTML
+
+    // 分页中被隐藏的面板在导出时全部展开
+    exportContainer.querySelectorAll('.page-pane').forEach((pane) => {
+      (pane as HTMLElement).style.display = 'block'
+    })
 
     // 处理地图截图
     const mapContainer = document.getElementById('amap-container')
@@ -997,6 +1031,9 @@ const exportAsPDF = async () => {
       throw new Error('未找到内容元素')
     }
 
+    // 分页模式下：导出前确保地图已初始化
+    await ensureMapForExport()
+
     // 创建一个独立的容器
     const exportContainer = document.createElement('div')
     exportContainer.style.width = element.offsetWidth + 'px'
@@ -1005,6 +1042,11 @@ const exportAsPDF = async () => {
 
     // 复制所有内容
     exportContainer.innerHTML = element.innerHTML
+
+    // 分页中被隐藏的面板在导出时全部展开
+    exportContainer.querySelectorAll('.page-pane').forEach((pane) => {
+      (pane as HTMLElement).style.display = 'block'
+    })
 
     // 处理地图截图
     const mapContainer = document.getElementById('amap-container')
@@ -1147,8 +1189,11 @@ const exportAsPDF = async () => {
 }
 
 // 初始化地图
-const initMap = async () => {
+const initMap = async (silent = false) => {
   try {
+    const container = document.getElementById('amap-container')
+    // 地图分页隐藏（display:none）时不创建，避免地图尺寸为 0
+    if (!container || container.offsetParent === null) return
     const AMap = await AMapLoader.load({
       key: import.meta.env.VITE_AMAP_WEB_JS_KEY,  // 高德地图Web端(JS API) Key
       version: '2.0',
@@ -1165,10 +1210,10 @@ const initMap = async () => {
     // 添加景点标记
     addAttractionMarkers(AMap)
 
-    message.success('地图加载成功')
+    if (!silent) message.success('地图加载成功')
   } catch (error) {
     console.error('地图加载失败:', error)
-    message.error('地图加载失败')
+    if (!silent) message.error('地图加载失败')
   }
 }
 
@@ -2802,7 +2847,7 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   }
 }
 
-/* ===== 顶部行程导航（原左侧导航移至内容上方） ===== */
+/* ===== 顶部分页导航（行程 / 预算·地图·天气） ===== */
 .content-wrapper {
   display: flex;
   flex-direction: column;
@@ -2816,46 +2861,46 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 4px 10px;
+  padding: 6px;
   box-shadow: 0 4px 16px rgba(150, 122, 172, 0.08);
 }
 
-.trip-nav :deep(.ant-menu) {
-  background: transparent !important;
-  border-bottom: none !important;
-  line-height: 42px;
-  font-weight: 600;
-  font-size: 13.5px;
+.trip-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trip-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-2);
-}
-
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-item),
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu) {
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 9px 18px;
   border-radius: 999px;
-  color: var(--text-2) !important;
-  padding: 0 14px !important;
-  margin: 0 2px;
-  top: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-item::after),
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu::after) {
-  display: none !important;
-  border-bottom: none !important;
+.trip-tab:hover {
+  background: var(--card-3);
+  color: var(--text);
 }
 
-.trip-nav :deep(.ant-menu-item-selected),
-.trip-nav :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title) {
-  background: var(--accent-soft) !important;
-  color: var(--accent-text) !important;
+.trip-tab.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-3);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-item:hover),
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu:hover > .ant-menu-submenu-title),
-.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu-open > .ant-menu-submenu-title) {
-  background: var(--card-3) !important;
-  color: var(--text) !important;
+.page-pane .budget-card {
+  margin-bottom: 0 !important;
 }
 
 /* ===== 地图区域：占更大空间并按 16:10 正常比例展示 ===== */
@@ -2906,13 +2951,13 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 
   .trip-nav {
     position: static;
-    padding: 2px 4px;
+    padding: 4px;
     border-radius: 14px;
   }
 
-  .trip-nav :deep(.ant-menu) {
-    line-height: 38px;
-    font-size: 13px;
+  .trip-tab {
+    font-size: 12.5px;
+    padding: 7px 12px;
   }
 
   .right-map {
