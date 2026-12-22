@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from ...services.amap_service import get_amap_service
-from ...services.unsplash_service import get_unsplash_service
+from ...services.webimage_service import get_photo_url as webimage_search
 
 router = APIRouter(prefix="/poi", tags=["POI"])
 
@@ -89,7 +89,7 @@ async def search_poi(keywords: str, city: str = "北京"):
 @router.get(
     "/photo",
     summary="获取景点图片",
-    description="根据景点名称从Unsplash获取图片"
+    description="根据景点名称搜索配图（360图片，免Key）"
 )
 async def get_attraction_photo(name: str):
     """
@@ -102,14 +102,8 @@ async def get_attraction_photo(name: str):
         图片URL
     """
     try:
-        unsplash_service = get_unsplash_service()
-
-        # 搜索景点图片
-        photo_url = unsplash_service.get_photo_url(f"{name} China landmark")
-
-        if not photo_url:
-            # 如果没找到,尝试只用景点名称搜索
-            photo_url = unsplash_service.get_photo_url(name)
+        # 360 图片搜索（免 Key、国内可达）；失败返回 None 由前端占位
+        photo_url = webimage_search(name)
 
         return {
             "success": True,

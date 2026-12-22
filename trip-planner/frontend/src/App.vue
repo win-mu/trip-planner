@@ -24,5 +24,27 @@
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     'Noto Sans', sans-serif;
 }
+
+/* 移动端适配：收窄框架内边距，避免横向滚动 */
+@media (max-width: 768px) {
+  #app .ant-layout-header {
+    padding: 0 16px !important;
+    height: 56px !important;
+    line-height: 56px !important;
+  }
+
+  #app .ant-layout-header > div {
+    font-size: 18px !important;
+  }
+
+  #app .ant-layout-content {
+    padding: 12px !important;
+  }
+
+  #app .ant-layout-footer {
+    padding: 12px !important;
+    font-size: 12px;
+  }
+}
 </style>
 

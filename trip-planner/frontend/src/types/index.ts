@@ -15,6 +15,8 @@ export interface Attraction {
   rating?: number
   image_url?: string
   ticket_price?: number
+  /** 收费类型：paid=收费 / free=不收费 / partial=含收费（部分区域收费） */
+  ticket_type?: 'paid' | 'free' | 'partial' | string
 }
 
 export interface Meal {
@@ -86,6 +88,8 @@ export interface TripFormData {
   preferences: string[]
   free_text_input: string
   people_count?: number
+  /** 对上一版行程的不满意点（生成第2~5版时携带） */
+  feedback?: string
 }
 
 export interface TripPlanResponse {

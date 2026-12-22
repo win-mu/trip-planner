@@ -8,7 +8,7 @@ import Home from './views/Home.vue'
 import Result from './views/Result.vue'
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory('/trip/'),
   routes: [
     {
       path: '/',

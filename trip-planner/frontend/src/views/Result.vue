@@ -35,6 +35,48 @@
       </a-space>
     </div>
 
+    <!-- 多版本修订区：不满意可生成第2~5版 -->
+    <div v-if="tripPlan && !editMode" class="revision-bar">
+      <div class="revision-head">
+        <span class="revision-title">🔄 行程版本</span>
+        <div class="version-tabs">
+          <span
+            v-for="n in versionList"
+            :key="n"
+            class="version-tab"
+            :class="{ active: currentVersion === n }"
+            @click="switchVersion(n)"
+          >第{{ n }}版</span>
+          <span v-if="versionList.length < MAX_VERSION" class="version-tab pending">
+            第{{ versionList.length + 1 }}版待生成
+          </span>
+        </div>
+      </div>
+      <div class="feedback-row">
+        <a-textarea
+          v-model="feedbackText"
+          class="feedback-input"
+          :rows="2"
+          :disabled="regenerating || versionList.length >= MAX_VERSION"
+          :placeholder="versionList.length >= MAX_VERSION
+            ? '已达到 5 版上限，可点上方版本标签切换查看或导出'
+            : '哪里不满意？例如：景点太赶想轻松点 / 多安排美食 / 预算压低一些 / 换掉某个景点…'"
+        />
+        <a-button
+          type="primary"
+          class="regen-btn"
+          :loading="regenerating"
+          :disabled="versionList.length >= MAX_VERSION"
+          @click="regenerate"
+        >
+          {{ versionList.length >= MAX_VERSION ? '已达5版上限' : `生成第${versionList.length + 1}版` }}
+        </a-button>
+      </div>
+      <p v-if="versionFeedbacks[currentVersion]" class="feedback-history">
+        本版修改要求：{{ versionFeedbacks[currentVersion] }}
+      </p>
+    </div>
+
     <div v-if="tripPlan" class="content-wrapper">
       <!-- 侧边导航 -->
       <div class="side-nav">
@@ -151,7 +193,7 @@
               <a-divider orientation="left">🎯 景点安排</a-divider>
               <a-list
                 :data-source="day.attractions"
-                :grid="{ gutter: 16, column: 2 }"
+                :grid="{ gutter: 16, column: isMobile ? 1 : 2 }"
               >
                 <template #renderItem="{ item, index }">
                   <a-list-item>
@@ -194,8 +236,11 @@
                         <div class="attraction-badge">
                           <span class="badge-number">{{ index + 1 }}</span>
                         </div>
-                        <div v-if="item.ticket_price" class="price-tag">
-                          ¥{{ item.ticket_price }}
+                        <div class="ticket-tag" :class="`ticket-${getTicketStatus(item)}`">
+                          {{ getTicketLabel(item) }}
+                          <span v-if="getTicketStatus(item) === 'paid' && item.ticket_price" class="ticket-price">
+                            ¥{{ item.ticket_price }}
+                          </span>
                         </div>
                       </div>
 
@@ -257,7 +302,7 @@
         <a-card id="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0" title="天气信息" style="margin-top: 20px" :bordered="false">
         <a-list
           :data-source="tripPlan.weather_info"
-          :grid="{ gutter: 16, column: 3 }"
+          :grid="{ gutter: 16, column: isMobile ? 1 : 3 }"
         >
           <template #renderItem="{ item }">
             <a-list-item>
@@ -308,14 +353,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { DownOutlined } from '@ant-design/icons-vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
-import type { TripPlan } from '@/types'
+import type { TripPlan, TripFormData, Attraction } from '@/types'
+import { generateTripPlan } from '@/services/api'
 
 const router = useRouter()
 const tripPlan = ref<TripPlan | null>(null)
@@ -325,16 +371,130 @@ const attractionPhotos = ref<Record<string, string>>({})
 const activeSection = ref('overview')
 const activeDays = ref<number[]>([0]) // 默认展开第一天
 let map: any = null
+const isMobile = ref(false)
+
+const updateViewport = () => {
+  isMobile.value = window.innerWidth <= 768
+}
+
+// ============ 景点收费标签 ============
+// 收费 / 不收费 / 含收费（景点内部分区域或项目收费）
+const TICKET_LABELS: Record<string, string> = {
+  paid: '收费',
+  free: '不收费',
+  partial: '含收费'
+}
+
+const getTicketStatus = (item: Attraction): 'paid' | 'free' | 'partial' => {
+  const raw = String(item.ticket_type ?? '').trim().toLowerCase()
+  if (['partial', 'part', '含收费', '部分收费'].includes(raw)) return 'partial'
+  if (['paid', 'charge', '收费'].includes(raw)) return 'paid'
+  if (['free', '不收费', '免费'].includes(raw)) return 'free'
+  // 后端未提供 ticket_type 时，按门票价格兜底判断
+  return Number(item.ticket_price) > 0 ? 'paid' : 'free'
+}
+
+const getTicketLabel = (item: Attraction): string => TICKET_LABELS[getTicketStatus(item)]
+
+// ===== 多版本修订（最多5版）=====
+const MAX_VERSION = 5
+const versions = ref<Record<number, TripPlan>>({})
+const currentVersion = ref(1)
+const feedbackText = ref('')
+const regenerating = ref(false)
+const tripRequest = ref<TripFormData | null>(null)
+const versionFeedbacks = ref<Record<number, string>>({})  // 每版对应的修改要求
+const versionList = computed(() =>
+  Object.keys(versions.value).map(Number).sort((a, b) => a - b)
+)
 
 onMounted(async () => {
+  updateViewport()
+  window.addEventListener('resize', updateViewport)
   const data = sessionStorage.getItem('tripPlan')
   if (data) {
     tripPlan.value = JSON.parse(data)
+    // 恢复版本记录（没有则只有第1版）
+    const vs = sessionStorage.getItem('tripVersions')
+    versions.value = vs ? JSON.parse(vs) : { 1: JSON.parse(data) }
+    const req = sessionStorage.getItem('tripRequest')
+    if (req) tripRequest.value = JSON.parse(req)
+    const fb = sessionStorage.getItem('tripVersionFeedbacks')
+    if (fb) versionFeedbacks.value = JSON.parse(fb)
+    currentVersion.value = Math.max(...Object.keys(versions.value).map(Number))
     // 等待DOM渲染完成后初始化地图
     await nextTick()
     initMap()
+    loadAttractionPhotos()
   }
 })
+
+onUnmounted(() => {
+  window.removeEventListener('resize', updateViewport)
+})
+
+const persistVersions = () => {
+  sessionStorage.setItem('tripVersions', JSON.stringify(versions.value))
+  sessionStorage.setItem('tripVersionFeedbacks', JSON.stringify(versionFeedbacks.value))
+  if (tripPlan.value) {
+    sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
+  }
+}
+
+// 切换查看某一页版本
+const switchVersion = async (n: number) => {
+  if (n === currentVersion.value || !versions.value[n]) return
+  currentVersion.value = n
+  tripPlan.value = JSON.parse(JSON.stringify(versions.value[n]))
+  sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
+  await nextTick()
+  if (map) { map.destroy(); map = null }
+  initMap()
+  loadAttractionPhotos()
+}
+
+// 带着反馈重新生成下一版
+const regenerate = async () => {
+  const fb = feedbackText.value.trim()
+  if (!fb) {
+    message.warning('请先填写不满意的点，再生成下一版')
+    return
+  }
+  if (versionList.value.length >= MAX_VERSION) {
+    message.info('最多只能生成 5 版')
+    return
+  }
+  if (!tripRequest.value) {
+    message.error('原始请求已丢失，请返回首页重新生成')
+    return
+  }
+
+  regenerating.value = true
+  try {
+    const requestData: TripFormData = { ...tripRequest.value, feedback: fb }
+    const response = await generateTripPlan(requestData)
+    if (response.success && response.data) {
+      const next = versionList.value.length + 1
+      versions.value[next] = response.data
+      versionFeedbacks.value[next] = fb
+      currentVersion.value = next
+      tripPlan.value = JSON.parse(JSON.stringify(response.data))
+      feedbackText.value = ''
+      persistVersions()
+      message.success(`第 ${next} 版生成成功！`)
+      await nextTick()
+      if (map) { map.destroy(); map = null }
+      initMap()
+      loadAttractionPhotos()
+    } else {
+      message.error(response.message || '生成失败')
+    }
+  } catch (error: any) {
+    message.error(error.message || '生成失败，请稍后重试')
+  } finally {
+    regenerating.value = false
+  }
+}
 
 const goBack = () => {
   router.push('/')
@@ -360,9 +520,11 @@ const toggleEditMode = () => {
 // 保存修改
 const saveChanges = () => {
   editMode.value = false
-  // 更新sessionStorage
+  // 更新sessionStorage（同时写回当前版本）
   if (tripPlan.value) {
     sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
+    versions.value[currentVersion.value] = JSON.parse(JSON.stringify(tripPlan.value))
+    sessionStorage.setItem('tripVersions', JSON.stringify(versions.value))
   }
   message.success('修改已保存')
 
@@ -442,7 +604,7 @@ const loadAttractionPhotos = async () => {
 
   tripPlan.value.days.forEach(day => {
     day.attractions.forEach(attraction => {
-      const promise = fetch(`http://localhost:8000/api/poi/photo?name=${encodeURIComponent(attraction.name)}`)
+      const promise = fetch(`/trip/api/poi/photo?name=${encodeURIComponent(attraction.name)}`)
         .then(res => res.json())
         .then(data => {
           if (data.success && data.data.photo_url) {
@@ -949,6 +1111,86 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   font-weight: 500;
 }
 
+/* ===== 多版本修订区 ===== */
+.revision-bar {
+  max-width: 1200px;
+  margin: 0 auto 24px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 16px 20px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  animation: fadeInDown 0.6s ease-out;
+}
+.revision-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.revision-title {
+  font-weight: 600;
+  font-size: 15px;
+  color: #1a1a2e;
+}
+.version-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.version-tab {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  cursor: pointer;
+  background: #f0f2f5;
+  color: #555;
+  border: 1px solid #e8e8e8;
+  user-select: none;
+  transition: all 0.2s;
+}
+.version-tab:hover {
+  border-color: #1890ff;
+  color: #1890ff;
+}
+.version-tab.active {
+  background: #1890ff;
+  border-color: #1890ff;
+  color: #fff;
+  font-weight: 600;
+}
+.version-tab.pending {
+  opacity: 0.55;
+  cursor: default;
+  border-style: dashed;
+}
+.version-tab.pending:hover {
+  border-color: #e8e8e8;
+  color: #555;
+}
+.feedback-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.feedback-input {
+  flex: 1;
+}
+.regen-btn {
+  height: 56px;
+  min-width: 150px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.feedback-history {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #888;
+}
+.feedback-history::before {
+  content: '📝 ';
+}
+
 /* 内容布局 */
 .content-wrapper {
   max-width: 1400px;
@@ -1027,17 +1269,37 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   font-size: 18px;
 }
 
-.price-tag {
+.ticket-tag {
   position: absolute;
   top: 12px;
   right: 12px;
-  background: rgba(255, 77, 79, 0.9);
   color: white;
   padding: 4px 12px;
   border-radius: 12px;
-  font-weight: bold;
-  font-size: 14px;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.4;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ticket-tag.ticket-paid {
+  background: rgba(255, 77, 79, 0.92);
+}
+
+.ticket-tag.ticket-free {
+  background: rgba(82, 196, 26, 0.92);
+}
+
+.ticket-tag.ticket-partial {
+  background: rgba(250, 140, 22, 0.92);
+}
+
+.ticket-price {
+  font-weight: 700;
 }
 
 /* 天气卡片样式 */
@@ -1392,14 +1654,123 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 }
 
 /* 响应式设计 */
+@media (max-width: 992px) {
+  .content-wrapper {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* 手机/平板隐藏侧边导航，避免挤压内容 */
+  .side-nav {
+    display: none;
+  }
+
+  .top-info-section {
+    flex-direction: column;
+  }
+
+  .left-info {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .map-card {
+    min-height: 360px;
+  }
+}
+
 @media (max-width: 768px) {
   .result-container {
-    padding: 20px 10px;
+    padding: 12px 10px 24px;
   }
 
   .page-header {
     flex-direction: column;
-    gap: 16px;
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .page-header :deep(.ant-space) {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .page-header :deep(.ant-btn) {
+    padding: 4px 10px;
+  }
+
+  .budget-grid {
+    gap: 10px;
+  }
+
+  .budget-value {
+    font-size: 17px;
+  }
+
+  .total-label {
+    font-size: 14px;
+  }
+
+  .total-value {
+    font-size: 22px;
+  }
+
+  .attraction-image {
+    height: 170px;
+  }
+
+  /* 移动端卡片不放大，避免横向溢出 */
+  :deep(.ant-list-item:hover) {
+    transform: none;
+  }
+
+  .map-card {
+    min-height: 300px;
+  }
+
+  .map-card :deep(.ant-card-body) {
+    height: 300px;
+  }
+
+  .day-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .info-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .info-row .label {
+    min-width: 0;
+  }
+
+  .main-content :deep(.ant-card-head-title) {
+    font-size: 16px;
+  }
+
+  .main-content :deep(.ant-collapse-content-box) {
+    padding: 12px;
+  }
+
+  /* 多版本修订区适配手机 */
+  .revision-bar {
+    padding: 12px;
+    margin-bottom: 16px;
+  }
+
+  .feedback-row {
+    flex-direction: column;
+  }
+
+  .regen-btn {
+    width: 100%;
+    height: 44px;
+    min-width: 0;
   }
 }
 </style>

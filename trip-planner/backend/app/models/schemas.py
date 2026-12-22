@@ -17,6 +17,7 @@ class TripRequest(BaseModel):
     accommodation: str = Field(..., description="住宿偏好", example="经济型酒店")
     preferences: List[str] = Field(default=[], description="旅行偏好标签", example=["历史文化", "美食"])
     free_text_input: Optional[str] = Field(default="", description="额外要求", example="希望多安排一些博物馆")
+    feedback: Optional[str] = Field(default="", description="对上一版行程的不满意点，用于生成修订版", example="景点太赶，想少一点、轻松一点")
 
     # 预算估算相关
     origin: Optional[str] = Field(default="", description="出发地", example="上海")
@@ -86,6 +87,7 @@ class Attraction(BaseModel):
     poi_id: Optional[str] = Field(default="", description="POI ID")
     image_url: Optional[str] = Field(default=None, description="图片URL")
     ticket_price: int = Field(default=0, description="门票价格(元)")
+    ticket_type: Optional[str] = Field(default="free", description="收费类型：paid=收费 / free=不收费 / partial=含收费(部分区域收费)")
 
 
 class Meal(BaseModel):

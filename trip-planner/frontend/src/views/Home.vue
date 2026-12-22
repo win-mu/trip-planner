@@ -30,7 +30,7 @@
           </div>
 
           <a-row :gutter="24">
-            <a-col :span="8">
+            <a-col :span="8" :xs="24" :sm="24" :md="8">
               <a-form-item name="city" :rules="[{ required: true, message: '请输入目的地城市' }]">
                 <template #label>
                   <span class="form-label">目的地城市</span>
@@ -47,7 +47,7 @@
                 </a-input>
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" :xs="12" :sm="12" :md="6">
               <a-form-item name="start_date" :rules="[{ required: true, message: '请选择开始日期' }]">
                 <template #label>
                   <span class="form-label">开始日期</span>
@@ -61,7 +61,7 @@
                 />
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :span="6" :xs="12" :sm="12" :md="6">
               <a-form-item name="end_date" :rules="[{ required: true, message: '请选择结束日期' }]">
                 <template #label>
                   <span class="form-label">结束日期</span>
@@ -75,7 +75,7 @@
                 />
               </a-form-item>
             </a-col>
-            <a-col :span="4">
+            <a-col :span="4" :xs="24" :sm="24" :md="4">
               <a-form-item>
                 <template #label>
                   <span class="form-label">旅行天数</span>
@@ -97,7 +97,7 @@
           </div>
 
           <a-row :gutter="24">
-            <a-col :span="8">
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
               <a-form-item name="transportation">
                 <template #label>
                   <span class="form-label">交通方式</span>
@@ -110,7 +110,7 @@
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
               <a-form-item name="accommodation">
                 <template #label>
                   <span class="form-label">住宿偏好</span>
@@ -123,7 +123,7 @@
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
               <a-form-item name="people_count">
                 <template #label>
                   <span class="form-label">出行人数</span>
@@ -317,8 +317,10 @@ const handleSubmit = async () => {
     loadingStatus.value = '✅ 完成!'
 
     if (response.success && response.data) {
-      // 保存到sessionStorage
+      // 保存到sessionStorage（plan=当前展示, request=原始请求供修订用, versions=多版本）
       sessionStorage.setItem('tripPlan', JSON.stringify(response.data))
+      sessionStorage.setItem('tripRequest', JSON.stringify(requestData))
+      sessionStorage.setItem('tripVersions', JSON.stringify({ 1: response.data }))
 
       message.success('旅行计划生成成功!')
 
@@ -672,5 +674,75 @@ const handleSubmit = async () => {
     transform: translateY(0);
   }
 }
-</style>
 
+/* 移动端适配：单页面响应式 */
+@media (max-width: 768px) {
+  .home-container {
+    padding: 28px 10px 40px;
+  }
+
+  .page-header {
+    margin-bottom: 24px;
+  }
+
+  .icon-wrapper {
+    margin-bottom: 8px;
+  }
+
+  .icon {
+    font-size: 52px;
+  }
+
+  .page-title {
+    font-size: 32px;
+    letter-spacing: 1px;
+    margin-bottom: 10px;
+  }
+
+  .page-subtitle {
+    font-size: 14px;
+    padding: 0 8px;
+    line-height: 1.5;
+  }
+
+  .form-card {
+    border-radius: 16px;
+  }
+
+  .form-card :deep(.ant-card-body) {
+    padding: 16px 12px;
+  }
+
+  .form-section {
+    margin-bottom: 18px;
+    padding: 14px 12px;
+    border-radius: 12px;
+  }
+
+  .form-section:hover {
+    transform: none;
+  }
+
+  .section-header {
+    margin-bottom: 14px;
+  }
+
+  .section-title {
+    font-size: 16px;
+  }
+
+  .form-card :deep(.ant-form-item) {
+    margin-bottom: 14px;
+  }
+
+  .preference-tag :deep(.ant-checkbox-wrapper) {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .submit-button {
+    height: 48px;
+    font-size: 16px;
+  }
+}
+</style>
