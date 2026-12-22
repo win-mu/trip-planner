@@ -78,36 +78,37 @@
     </div>
 
     <!-- 本地保存说明 -->
-    <div v-if="tripPlan" class="local-save-note">
+    <div v-if="tripPlan && !fromHistory" class="local-save-note">
       💾 未确认前记录仅本次登录有效；点页面下方「确认行程」后，可下载到本地并保存到<b>当前设备的浏览器</b>（不上传服务器，手机和电脑各自独立）
       · 清除浏览器数据会丢失，重要行程请导出备份
     </div>
+    <div v-else-if="tripPlan && fromHistory" class="local-save-note from-history-note">
+      🗂️ 正在查看「我的行程」中保存的历史记录；如需管理或新建，可前往<b>我的行程</b>或<b>新行程</b>
+    </div>
 
     <div v-if="tripPlan" class="content-wrapper">
-      <!-- 侧边导航 -->
-      <div class="side-nav">
-        <a-affix :offset-top="80">
-          <a-menu mode="inline" :selected-keys="[activeSection]" @click="scrollToSection">
-            <a-menu-item key="overview">
-              <span>📋 行程概览</span>
+      <!-- 顶部行程导航 -->
+      <nav class="trip-nav">
+        <a-menu mode="horizontal" :selected-keys="[activeSection]" @click="scrollToSection">
+          <a-menu-item key="overview">
+            <span>📋 行程概览</span>
+          </a-menu-item>
+          <a-menu-item key="budget" v-if="tripPlan.budget">
+            <span>💰 预算明细</span>
+          </a-menu-item>
+          <a-menu-item key="map">
+            <span>📍 景点地图</span>
+          </a-menu-item>
+          <a-sub-menu key="days" title="📅 每日行程">
+            <a-menu-item v-for="(day, index) in tripPlan.days" :key="`day-${index}`">
+              第{{ day.day_index + 1 }}天
             </a-menu-item>
-            <a-menu-item key="budget" v-if="tripPlan.budget">
-              <span>💰 预算明细</span>
-            </a-menu-item>
-            <a-menu-item key="map">
-              <span>📍 景点地图</span>
-            </a-menu-item>
-            <a-sub-menu key="days" title="📅 每日行程">
-              <a-menu-item v-for="(day, index) in tripPlan.days" :key="`day-${index}`">
-                第{{ day.day_index + 1 }}天
-              </a-menu-item>
-            </a-sub-menu>
-            <a-menu-item key="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0">
-              <span>🌤️ 天气信息</span>
-            </a-menu-item>
-          </a-menu>
-        </a-affix>
-      </div>
+          </a-sub-menu>
+          <a-menu-item key="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0">
+            <span>🌤️ 天气信息</span>
+          </a-menu-item>
+        </a-menu>
+      </nav>
 
       <!-- 主内容区 -->
       <div class="main-content">
@@ -337,8 +338,8 @@
         </a-list>
         </a-card>
 
-        <!-- 确认行程 -->
-        <div v-if="!editMode" class="confirm-section">
+        <!-- 确认行程（仅新生成的行程显示；从「我的行程」历史记录打开时不显示） -->
+        <div v-if="!editMode && !fromHistory" class="confirm-section">
           <div class="confirm-info">
             <div class="confirm-title">对这次行程满意吗？</div>
             <p class="confirm-desc">
@@ -512,6 +513,8 @@ type ConfirmState = '' | 'saved' | 'session'
 const confirmVisible = ref(false)
 const confirming = ref(false)
 const confirmState = ref<ConfirmState>('')
+// 是否从「我的行程」历史记录打开（此时不显示「确认行程」，行程已保存）
+const fromHistory = ref(false)
 
 const openConfirm = () => {
   confirmVisible.value = true
@@ -540,6 +543,8 @@ const confirmDownloadAndSave = async () => {
     confirmState.value = 'saved'
     confirmVisible.value = false
     message.success('已下载历史存档与行程单，并保存到「我的行程」')
+    // 确认完成后跳转到「我的行程」页面
+    router.push('/history')
   } catch (e: any) {
     console.error('确认行程失败:', e)
     message.error('保存或下载失败：' + (e?.message || '请重试'))
@@ -559,11 +564,14 @@ const confirmSessionOnly = () => {
   confirmState.value = 'session'
   confirmVisible.value = false
   message.success('已仅保留本次登录的历史记录（关闭页面或退出后清除）')
+  // 选择后跳转到「我的行程」页面
+  router.push('/history')
 }
 
 onMounted(async () => {
   updateViewport()
   window.addEventListener('resize', updateViewport)
+  fromHistory.value = sessionStorage.getItem('tripFromHistory') === '1'
   const data = sessionStorage.getItem('tripPlan')
   if (data) {
     tripPlan.value = JSON.parse(data)
@@ -2791,6 +2799,144 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
     padding-top: 5px;
     font-size: 10.5px;
     line-height: 1.4;
+  }
+}
+
+/* ===== 顶部行程导航（原左侧导航移至内容上方） ===== */
+.content-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.trip-nav {
+  position: sticky;
+  top: 8px;
+  z-index: 40;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 4px 10px;
+  box-shadow: 0 4px 16px rgba(150, 122, 172, 0.08);
+}
+
+.trip-nav :deep(.ant-menu) {
+  background: transparent !important;
+  border-bottom: none !important;
+  line-height: 42px;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-item),
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu) {
+  border-radius: 999px;
+  color: var(--text-2) !important;
+  padding: 0 14px !important;
+  margin: 0 2px;
+  top: 0;
+}
+
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-item::after),
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu::after) {
+  display: none !important;
+  border-bottom: none !important;
+}
+
+.trip-nav :deep(.ant-menu-item-selected),
+.trip-nav :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title) {
+  background: var(--accent-soft) !important;
+  color: var(--accent-text) !important;
+  font-weight: 700;
+}
+
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-item:hover),
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu:hover > .ant-menu-submenu-title),
+.trip-nav :deep(.ant-menu-horizontal > .ant-menu-submenu-open > .ant-menu-submenu-title) {
+  background: var(--card-3) !important;
+  color: var(--text) !important;
+}
+
+/* ===== 地图区域：占更大空间并按 16:10 正常比例展示 ===== */
+.right-map {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.right-map .map-card {
+  flex: 1;
+  width: 100%;
+  height: auto;
+  min-height: 480px;
+  aspect-ratio: 16 / 10;
+  display: flex;
+  flex-direction: column;
+}
+
+.right-map .map-card :deep(.ant-card-head) {
+  flex-shrink: 0;
+}
+
+.right-map .map-card :deep(.ant-card-body) {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+
+/* 左侧概览+预算略收窄，把更多宽度让给地图 */
+.left-info {
+  flex: 0 0 360px;
+  min-width: 0;
+  gap: 16px;
+}
+
+@media (max-width: 1200px) {
+  .left-info {
+    flex: 0 0 320px;
+  }
+}
+
+@media (max-width: 992px) {
+  .content-wrapper {
+    gap: 12px;
+  }
+
+  .trip-nav {
+    position: static;
+    padding: 2px 4px;
+    border-radius: 14px;
+  }
+
+  .trip-nav :deep(.ant-menu) {
+    line-height: 38px;
+    font-size: 13px;
+  }
+
+  .right-map {
+    display: block;
+  }
+
+  .right-map .map-card {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: auto;
+    display: block;
+  }
+
+  .right-map .map-card :deep(.ant-card-body) {
+    flex: none;
+    height: 360px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .right-map .map-card :deep(.ant-card-body) {
+    height: 300px;
   }
 }
 </style>

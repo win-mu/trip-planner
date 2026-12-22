@@ -401,6 +401,7 @@ const openRecord = (rec: TripHistoryRecord, versionNo?: number) => {
         : nos[nos.length - 1]
 
   // 按 Result 页约定的 key 写回 sessionStorage，直接复用结果页渲染与版本切换
+  sessionStorage.setItem('tripFromHistory', '1')
   sessionStorage.setItem('tripId', rec.id)
   sessionStorage.setItem('tripPlan', JSON.stringify(versionsObj[target]))
   sessionStorage.setItem('tripVersions', JSON.stringify(versionsObj))

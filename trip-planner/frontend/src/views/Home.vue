@@ -401,6 +401,7 @@ const handleSubmit = async () => {
       // 只写入本次会话数据；生成后不自动持久保存，需在结果页点「确认行程」选择处理方式
       const now = new Date().toISOString()
       sessionStorage.setItem('tripId', generateTripId())
+      sessionStorage.removeItem('tripFromHistory')
       sessionStorage.setItem('tripVersionFeedbacks', JSON.stringify({}))
       sessionStorage.setItem('tripVersionTimes', JSON.stringify({ 1: now }))
       sessionStorage.setItem('tripVersionCurrent', '1')
