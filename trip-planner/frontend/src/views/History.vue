@@ -663,7 +663,7 @@ const formatTime = (iso?: string) => {
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .session-section,
@@ -852,7 +852,7 @@ const formatTime = (iso?: string) => {
 .day-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
-  gap: 10px;
+  gap: 14px;
 }
 
 .day-card {
@@ -1150,7 +1150,7 @@ const formatTime = (iso?: string) => {
   }
 
   .day-grid {
-    gap: 8px;
+    gap: 12px;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   }
 
@@ -1195,6 +1195,7 @@ const formatTime = (iso?: string) => {
 @media (max-width: 480px) {
   .day-grid {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 }
 </style>
