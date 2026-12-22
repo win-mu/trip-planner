@@ -109,6 +109,52 @@
                   第{{ v.no }}版<span v-if="v.feedback" class="chip-fb"> · 修订</span>
                 </span>
               </div>
+
+              <!-- 每日行程卡片 -->
+              <div v-if="daysOf(rec).length" class="day-cards">
+                <div class="day-cards-head">
+                  <span class="day-cards-title">📅 每日行程</span>
+                  <span class="day-cards-sub">
+                    {{ planOf(rec)?.city || '' }}
+                    <template v-if="planOf(rec)?.city"> · </template>
+                    共 {{ daysOf(rec).length }} 天 · 第{{ currentVersionNo(rec) }}版
+                  </span>
+                </div>
+                <div class="day-grid">
+                  <div
+                    v-for="(day, idx) in daysOf(rec)"
+                    :key="idx"
+                    class="day-card"
+                    :class="`day-tone-${idx % 4}`"
+                    title="点击查看完整行程"
+                    @click="openRecord(rec, currentVersionNo(rec))"
+                  >
+                    <div class="day-card-top">
+                      <span class="day-badge">第{{ day.day_index + 1 }}天</span>
+                      <span class="day-date">{{ shortDate(day.date) }}</span>
+                    </div>
+                    <p class="day-desc">{{ day.description || '暂无当日行程描述' }}</p>
+                    <div v-if="day.attractions?.length" class="day-spots">
+                      <span
+                        v-for="(a, i) in day.attractions"
+                        :key="i"
+                        class="spot-chip"
+                        :title="a.name"
+                      >
+                        <span
+                          class="spot-dot"
+                          :class="`dot-${getTicketStatus(a)}`"
+                        ></span>
+                        <span class="spot-name">{{ a.name }}</span>
+                      </span>
+                    </div>
+                    <div v-if="day.transportation || day.accommodation" class="day-foot">
+                      <span v-if="day.transportation">🚇 {{ day.transportation }}</span>
+                      <span v-if="day.accommodation">🏨 {{ day.accommodation }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </a-card>
           </div>
         </div>
@@ -164,6 +210,52 @@
                   第{{ v.no }}版<span v-if="v.feedback" class="chip-fb"> · 修订</span>
                 </span>
               </div>
+
+              <!-- 每日行程卡片 -->
+              <div v-if="daysOf(rec).length" class="day-cards">
+                <div class="day-cards-head">
+                  <span class="day-cards-title">📅 每日行程</span>
+                  <span class="day-cards-sub">
+                    {{ planOf(rec)?.city || '' }}
+                    <template v-if="planOf(rec)?.city"> · </template>
+                    共 {{ daysOf(rec).length }} 天 · 第{{ currentVersionNo(rec) }}版
+                  </span>
+                </div>
+                <div class="day-grid">
+                  <div
+                    v-for="(day, idx) in daysOf(rec)"
+                    :key="idx"
+                    class="day-card"
+                    :class="`day-tone-${idx % 4}`"
+                    title="点击查看完整行程"
+                    @click="openRecord(rec, currentVersionNo(rec))"
+                  >
+                    <div class="day-card-top">
+                      <span class="day-badge">第{{ day.day_index + 1 }}天</span>
+                      <span class="day-date">{{ shortDate(day.date) }}</span>
+                    </div>
+                    <p class="day-desc">{{ day.description || '暂无当日行程描述' }}</p>
+                    <div v-if="day.attractions?.length" class="day-spots">
+                      <span
+                        v-for="(a, i) in day.attractions"
+                        :key="i"
+                        class="spot-chip"
+                        :title="a.name"
+                      >
+                        <span
+                          class="spot-dot"
+                          :class="`dot-${getTicketStatus(a)}`"
+                        ></span>
+                        <span class="spot-name">{{ a.name }}</span>
+                      </span>
+                    </div>
+                    <div v-if="day.transportation || day.accommodation" class="day-foot">
+                      <span v-if="day.transportation">🚇 {{ day.transportation }}</span>
+                      <span v-if="day.accommodation">🏨 {{ day.accommodation }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </a-card>
           </div>
         </div>
@@ -212,7 +304,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
-import type { TripPlan } from '@/types'
+import type { Attraction, TripPlan } from '@/types'
 import {
   listTripHistory,
   deleteTripHistory,
@@ -257,6 +349,38 @@ const goHome = () => router.push('/')
 
 const sortedVersions = (rec: TripHistoryRecord) =>
   [...rec.versions].sort((a, b) => a.no - b.no)
+
+/** 当前展示版本号（找不到则回退到最后一版） */
+const currentVersionNo = (rec: TripHistoryRecord): number => {
+  const sorted = sortedVersions(rec)
+  if (!sorted.length) return 1
+  return sorted.find((v) => v.no === rec.currentVersion)?.no ?? sorted[sorted.length - 1].no
+}
+
+/** 当前展示版本对应的行程方案 */
+const planOf = (rec: TripHistoryRecord): TripPlan | undefined => {
+  const sorted = sortedVersions(rec)
+  if (!sorted.length) return undefined
+  return (sorted.find((v) => v.no === rec.currentVersion) || sorted[sorted.length - 1]).plan
+}
+
+/** 当前展示版本的每日行程列表 */
+const daysOf = (rec: TripHistoryRecord) => planOf(rec)?.days || []
+
+const shortDate = (date?: string): string => {
+  if (!date) return ''
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date)
+  if (!m) return date
+  return `${Number(m[2])}月${Number(m[3])}日`
+}
+
+const getTicketStatus = (item: Attraction): 'paid' | 'free' | 'partial' => {
+  const raw = String(item.ticket_type ?? '').trim().toLowerCase()
+  if (['partial', 'part', '含收费', '部分收费'].includes(raw)) return 'partial'
+  if (['paid', 'charge', '收费'].includes(raw)) return 'paid'
+  if (['free', '不收费', '免费'].includes(raw)) return 'free'
+  return Number(item.ticket_price) > 0 ? 'paid' : 'free'
+}
 
 const openRecord = (rec: TripHistoryRecord, versionNo?: number) => {
   const sorted = sortedVersions(rec)
@@ -698,6 +822,184 @@ const formatTime = (iso?: string) => {
   font-size: 11px;
 }
 
+/* ============ 每日行程卡片 ============ */
+.day-cards {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.day-cards-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.day-cards-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  letter-spacing: 0.2px;
+}
+
+.day-cards-sub {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.day-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
+}
+
+.day-card {
+  --tone-bg: var(--accent-soft);
+  --tone-line: #cbead6;
+  --tone-ink: var(--accent-text);
+  background: linear-gradient(160deg, #ffffff 0%, var(--tone-bg) 100%);
+  border: 1px solid var(--tone-line);
+  border-radius: 14px;
+  padding: 12px 13px 11px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.day-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-2);
+  box-shadow: 0 8px 20px rgba(140, 150, 165, 0.12);
+}
+
+.day-tone-0 {
+  --tone-bg: var(--accent-soft);
+  --tone-line: #cbead6;
+  --tone-ink: var(--accent-text);
+}
+
+.day-tone-1 {
+  --tone-bg: var(--pink-soft);
+  --tone-line: #ffd3df;
+  --tone-ink: #b95a76;
+}
+
+.day-tone-2 {
+  --tone-bg: var(--lav-soft);
+  --tone-line: #ddd2fb;
+  --tone-ink: #6b57a8;
+}
+
+.day-tone-3 {
+  --tone-bg: var(--sky-soft);
+  --tone-line: #cbe8fa;
+  --tone-ink: #3d7fa6;
+}
+
+.day-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.day-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--tone-ink);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--tone-line);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.day-date {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.day-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.day-spots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.spot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 2px rgba(120, 110, 140, 0.06);
+}
+
+.spot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.spot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--faint);
+}
+
+.spot-dot.dot-paid {
+  background: #f29bb0;
+}
+
+.spot-dot.dot-partial {
+  background: #f0c05a;
+}
+
+.spot-dot.dot-free {
+  background: #8fd4ac;
+}
+
+.day-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(160, 150, 175, 0.22);
+  margin-top: auto;
+}
+
 /* 空状态 */
 .history-empty {
   background: var(--card);
@@ -842,8 +1144,57 @@ const formatTime = (iso?: string) => {
     padding: 3px 10px;
   }
 
+  .day-cards {
+    margin-top: 12px;
+    padding-top: 10px;
+  }
+
+  .day-grid {
+    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+
+  .day-card {
+    padding: 10px 10px 9px;
+    border-radius: 12px;
+    gap: 6px;
+  }
+
+  .day-badge {
+    font-size: 11.5px;
+    padding: 1px 8px;
+  }
+
+  .day-date {
+    font-size: 10.5px;
+  }
+
+  .day-desc {
+    font-size: 11.5px;
+  }
+
+  .spot-chip {
+    font-size: 10.5px;
+    padding: 1px 7px;
+  }
+
+  .day-foot {
+    font-size: 10.5px;
+    gap: 3px 8px;
+  }
+
   .history-card:hover {
     transform: none;
+  }
+
+  .day-card:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .day-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
