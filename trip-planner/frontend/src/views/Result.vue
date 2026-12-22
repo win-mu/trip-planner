@@ -81,6 +81,12 @@
       </p>
     </div>
 
+    <!-- 本地保存说明 -->
+    <div v-if="tripPlan" class="local-save-note">
+      💾 行程已自动保存在<b>当前设备的浏览器本地</b>（不上传服务器，手机和电脑各自独立）
+      · 清除浏览器数据会丢失，重要行程请用右上角「导出行程」或在「🕘 我的行程」里导出备份
+    </div>
+
     <div v-if="tripPlan" class="content-wrapper">
       <!-- 侧边导航 -->
       <div class="side-nav">
@@ -1200,12 +1206,26 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 /* ===== 多版本修订区 ===== */
 .revision-bar {
   max-width: 1200px;
-  margin: 0 auto 24px;
+  margin: 0 auto 16px;
   background: #fff;
   border-radius: 12px;
   padding: 16px 20px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
   animation: fadeInDown 0.6s ease-out;
+}
+.local-save-note {
+  max-width: 1200px;
+  margin: 0 auto 24px;
+  padding: 10px 16px;
+  background: #f0f7ff;
+  border: 1px solid #cfe4ff;
+  border-radius: 10px;
+  color: #3b5b7f;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.local-save-note b {
+  color: #1f4e8c;
 }
 .revision-head {
   display: flex;
@@ -1846,7 +1866,13 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   /* 多版本修订区适配手机 */
   .revision-bar {
     padding: 12px;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
+  }
+
+  .local-save-note {
+    font-size: 12px;
+    padding: 8px 12px;
+    margin-bottom: 14px;
   }
 
   .feedback-row {

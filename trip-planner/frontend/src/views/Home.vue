@@ -200,6 +200,11 @@
           </a-button>
         </a-form-item>
 
+        <!-- 本地保存说明 -->
+        <p class="local-save-tip">
+          💾 规划记录默认保存在当前设备浏览器本地（不上传服务器），可在顶部「🕘 我的行程」查看；清除浏览器数据会丢失，换设备请导出文件迁移
+        </p>
+
         <!-- 加载进度条 -->
         <a-form-item v-if="loading">
           <div class="loading-container">
@@ -640,6 +645,14 @@ const handleSubmit = async () => {
   transition: all 0.3s ease;
 }
 
+.local-save-tip {
+  text-align: center;
+  color: #8a94a6;
+  font-size: 13px;
+  line-height: 1.7;
+  margin: -6px 0 12px;
+}
+
 .submit-button:hover {
   transform: translateY(-2px);
   box-shadow: 0 12px 32px rgba(102, 126, 234, 0.5);
@@ -761,6 +774,11 @@ const handleSubmit = async () => {
   .submit-button {
     height: 48px;
     font-size: 16px;
+  }
+
+  .local-save-tip {
+    font-size: 12px;
+    margin: -2px 0 8px;
   }
 }
 </style>
