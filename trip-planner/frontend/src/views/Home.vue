@@ -1,21 +1,18 @@
 <template>
   <div class="home-container">
-    <!-- 背景装饰 -->
-    <div class="bg-decoration">
-      <div class="circle circle-1"></div>
-      <div class="circle circle-2"></div>
-      <div class="circle circle-3"></div>
-    </div>
+    <div class="home-inner">
+      <!-- 页面标题 -->
+      <header class="page-header">
+        <div class="header-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> AI TRIP PLANNER · 新行程</div>
+          <h1 class="page-title">规划下一趟<span class="title-mark">旅程</span></h1>
+          <p class="page-subtitle">填好目的地与偏好，AI 帮你安排景点、酒店、餐饮与预算</p>
+        </div>
+        <div class="header-chip"><span class="chip-dot"></span> 本地保存 · 不上传服务器</div>
+      </header>
 
-    <!-- 页面标题 -->
-    <div class="page-header">
-      <div class="icon-wrapper">
-        <span class="icon">✈️</span>
-      </div>
-      <h1 class="page-title">智能旅行助手</h1>
-      <p class="page-subtitle">基于AI的个性化旅行规划,让每一次出行都完美无忧</p>
-    </div>
-
+      <div class="home-grid">
+        <section class="form-col">
     <a-card class="form-card" :bordered="false">
       <a-form
         :model="formData"
@@ -42,7 +39,7 @@
                   class="custom-input"
                 >
                   <template #prefix>
-                    <span style="color: #1890ff;">🏙️</span>
+                    <span style="color: var(--accent);">🏙️</span>
                   </template>
                 </a-input>
               </a-form-item>
@@ -223,12 +220,73 @@
           </div>
         </a-form-item>
       </a-form>
-    </a-card>
+          </a-card>
+        </section>
+
+        <!-- 右侧：实时预览 / 数据卡片 / AI 说明 -->
+        <aside class="side-col">
+          <div class="spotlight-card">
+            <div class="spotlight-top">
+              <span class="pill-lime">实时预览</span>
+              <span class="pill-gray">{{ formData.travel_days }} 天行程</span>
+            </div>
+            <div class="spotlight-title">{{ formData.city || '目的地待定' }}</div>
+            <div class="spotlight-sub">{{ dateRangeText }}</div>
+            <div class="spotlight-rows">
+              <div class="spotlight-row">
+                <span class="row-label">同行人数</span>
+                <span class="row-val">{{ formData.people_count }} 人</span>
+              </div>
+              <div class="spotlight-row">
+                <span class="row-label">交通 / 住宿</span>
+                <span class="row-val">{{ formData.transportation }} · {{ formData.accommodation }}</span>
+              </div>
+            </div>
+            <div class="spotlight-tags">
+              <span v-for="p in formData.preferences" :key="p" class="mini-tag">{{ p }}</span>
+              <span v-if="!formData.preferences.length" class="mini-tag muted">未选择偏好</span>
+            </div>
+            <div class="spotlight-foot">
+              <span class="pill-soft">{{ formData.free_text_input ? '已填写额外要求' : '暂无额外要求' }}</span>
+              <a class="review-link" @click="scrollToSubmit">Review ↗</a>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div class="stat-label">行程天数</div>
+              <div class="stat-num">{{ formData.travel_days }}</div>
+              <div class="stat-sub">Days</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">同行人数</div>
+              <div class="stat-num">{{ formData.people_count }}</div>
+              <div class="stat-sub">People</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">修订版本</div>
+              <div class="stat-num">5</div>
+              <div class="stat-sub">Versions</div>
+            </div>
+          </div>
+
+          <div class="analysis-card">
+            <div class="analysis-title"><span class="spark">✦</span> AI 将为你完成</div>
+            <ul class="analysis-list">
+              <li>按偏好推荐每日景点与游览顺序</li>
+              <li>估算门票、住宿、餐饮与交通预算</li>
+              <li>附天气信息与景点地图</li>
+              <li>不满意可继续生成第 2~5 版</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { generateTripPlan } from '@/services/api'
@@ -258,6 +316,18 @@ const formData = reactive<TripFormState>({
   free_text_input: '',
   people_count: 1
 })
+
+const dateRangeText = computed(() => {
+  if (formData.start_date && formData.end_date) {
+    return `${formData.start_date.format('YYYY-MM-DD')} → ${formData.end_date.format('YYYY-MM-DD')}`
+  }
+  return '选择开始与结束日期'
+})
+
+// 点击右侧预览卡的 Review 链接：滚动到提交按钮
+const scrollToSubmit = () => {
+  document.querySelector('.submit-button')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 
 // 监听日期变化,自动计算旅行天数
 watch([() => formData.start_date, () => formData.end_date], ([start, end]) => {
@@ -360,219 +430,181 @@ const handleSubmit = async () => {
 <style scoped>
 .home-container {
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  padding: 60px 20px;
+  background: transparent;
   position: relative;
-  overflow: hidden;
 }
 
-/* 背景装饰 */
-.bg-decoration {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: hidden;
+.home-inner {
+  max-width: 1280px;
+  margin: 0 auto;
 }
 
-.circle {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  animation: float 20s infinite ease-in-out;
-}
-
-.circle-1 {
-  width: 300px;
-  height: 300px;
-  top: -100px;
-  left: -100px;
-  animation-delay: 0s;
-}
-
-.circle-2 {
-  width: 200px;
-  height: 200px;
-  top: 50%;
-  right: -50px;
-  animation-delay: 5s;
-}
-
-.circle-3 {
-  width: 150px;
-  height: 150px;
-  bottom: -50px;
-  left: 30%;
-  animation-delay: 10s;
-}
-
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  50% {
-    transform: translateY(-30px) rotate(180deg);
-  }
-}
-
-/* 页面标题 */
+/* ============ 页头 ============ */
 .page-header {
-  text-align: center;
-  margin-bottom: 50px;
-  animation: fadeInDown 0.8s ease-out;
-  position: relative;
-  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
 }
 
-.icon-wrapper {
-  margin-bottom: 20px;
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
 }
 
-.icon {
-  font-size: 80px;
-  display: inline-block;
-  animation: bounce 2s infinite;
-}
-
-@keyframes bounce {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-20px);
-  }
+.eyebrow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 0 4px rgba(134, 211, 160, 0.2);
 }
 
 .page-title {
-  font-size: 56px;
+  font-size: 40px;
   font-weight: 800;
-  color: #ffffff;
-  margin-bottom: 16px;
-  text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.3);
-  letter-spacing: 2px;
+  letter-spacing: -0.5px;
+  color: var(--text);
+  margin: 12px 0 8px;
+  line-height: 1.15;
+}
+
+.title-mark {
+  color: var(--accent-text);
+  margin-left: 8px;
 }
 
 .page-subtitle {
-  font-size: 20px;
-  color: rgba(255, 255, 255, 0.95);
   margin: 0;
-  font-weight: 300;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
-/* 表单卡片 */
+.header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 8px rgba(134, 211, 160, 0.6);
+}
+
+/* ============ 两栏布局 ============ */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* ============ 表单卡片 ============ */
 .form-card {
-  max-width: 1400px;
-  margin: 0 auto;
-  border-radius: 24px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.4);
-  animation: fadeInUp 0.8s ease-out;
-  position: relative;
-  z-index: 1;
-  backdrop-filter: blur(10px);
-  background: rgba(255, 255, 255, 0.98) !important;
+  border-radius: var(--radius-xl) !important;
+  background: var(--card) !important;
+  animation: fadeInUp 0.5s ease-out;
 }
 
-/* 表单分区 */
-.form-section {
-  margin-bottom: 32px;
+.form-card :deep(.ant-card-body) {
   padding: 24px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #ffffff 100%);
-  border-radius: 16px;
-  border: 1px solid #e8e8e8;
-  transition: all 0.3s ease;
+}
+
+.form-section {
+  margin-bottom: 18px;
+  padding: 18px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  transition: border-color 0.2s ease;
 }
 
 .form-section:hover {
-  box-shadow: 0 8px 24px rgba(102, 126, 234, 0.15);
-  transform: translateY(-2px);
+  border-color: var(--line-strong);
 }
 
 .section-header {
   display: flex;
   align-items: center;
-  margin-bottom: 20px;
-  padding-bottom: 12px;
-  border-bottom: 2px solid #667eea;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .section-icon {
-  font-size: 24px;
-  margin-right: 12px;
+  font-size: 16px;
 }
 
 .section-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #333;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.2px;
 }
 
-/* 表单标签 */
 .form-label {
-  font-size: 15px;
+  font-size: 12px;
   font-weight: 500;
-  color: #555;
+  color: var(--muted);
 }
 
-/* 自定义输入框 */
+/* 输入框微调 */
 .custom-input :deep(.ant-input),
-.custom-input :deep(.ant-picker) {
-  border-radius: 12px;
-  border: 2px solid #e8e8e8;
-  transition: all 0.3s ease;
-}
-
-.custom-input :deep(.ant-input:hover),
-.custom-input :deep(.ant-picker:hover) {
-  border-color: #667eea;
-}
-
-.custom-input :deep(.ant-input:focus),
-.custom-input :deep(.ant-picker-focused) {
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-}
-
-/* 自定义选择框 */
-.custom-select :deep(.ant-select-selector) {
+.custom-input :deep(.ant-input-affix-wrapper),
+.custom-input :deep(.ant-picker),
+.custom-input :deep(.ant-input-number),
+.custom-select :deep(.ant-select-selector),
+.custom-textarea :deep(.ant-input) {
+  background: #ffffff !important;
   border-radius: 12px !important;
-  border: 2px solid #e8e8e8 !important;
-  transition: all 0.3s ease;
 }
 
-.custom-select:hover :deep(.ant-select-selector) {
-  border-color: #667eea !important;
-}
-
-.custom-select :deep(.ant-select-focused .ant-select-selector) {
-  border-color: #667eea !important;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1) !important;
-}
-
-/* 天数显示 - 紧凑版 */
+/* 天数胶囊 */
 .days-display-compact {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 40px;
   padding: 8px 16px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--accent-soft);
+  border: 1px solid rgba(134, 211, 160, 0.38);
   border-radius: 12px;
-  color: white;
+  color: var(--accent-text);
 }
 
 .days-display-compact .days-value {
-  font-size: 24px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 800;
   margin-right: 4px;
+  line-height: 1;
 }
 
 .days-display-compact .days-unit {
-  font-size: 14px;
+  font-size: 12px;
+  opacity: 0.85;
 }
 
-/* 偏好标签 */
+/* 偏好标签：做成可勾选的胶囊 */
 .preference-tags {
   display: flex;
   flex-wrap: wrap;
@@ -588,64 +620,58 @@ const handleSubmit = async () => {
 
 .preference-tag :deep(.ant-checkbox-wrapper) {
   margin: 0 !important;
-  padding: 8px 16px;
-  border: 2px solid #e8e8e8;
-  border-radius: 20px;
-  transition: all 0.3s ease;
-  background: white;
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.3;
+  transition: all 0.18s ease;
+  user-select: none;
+}
+
+.preference-tag :deep(.ant-checkbox) {
+  display: none;
 }
 
 .preference-tag :deep(.ant-checkbox-wrapper:hover) {
-  border-color: #667eea;
-  background: #f5f7ff;
+  border-color: var(--accent-2);
+  color: var(--text);
 }
 
 .preference-tag :deep(.ant-checkbox-wrapper-checked) {
-  border-color: #667eea;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-ink) !important;
+  font-weight: 700;
 }
 
-/* 自定义文本域 */
-.custom-textarea :deep(.ant-input) {
-  border-radius: 12px;
-  border: 2px solid #e8e8e8;
-  transition: all 0.3s ease;
-}
-
-.custom-textarea :deep(.ant-input:hover) {
-  border-color: #667eea;
-}
-
-.custom-textarea :deep(.ant-input:focus) {
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+.preference-tag :deep(.ant-checkbox-wrapper-checked:hover) {
+  color: var(--accent-ink) !important;
 }
 
 /* 提交按钮 */
 .submit-button {
-  height: 56px;
-  border-radius: 28px;
-  font-size: 18px;
-  font-weight: 600;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  box-shadow: 0 8px 24px rgba(102, 126, 234, 0.4);
-  transition: all 0.3s ease;
-}
-
-.local-save-tip {
-  text-align: center;
-  color: #8a94a6;
-  font-size: 13px;
-  line-height: 1.7;
-  margin: -6px 0 12px;
+  height: 54px;
+  border-radius: 999px !important;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  background: var(--accent) !important;
+  color: var(--accent-ink) !important;
+  border: none !important;
+  box-shadow: 0 12px 26px rgba(134, 211, 160, 0.32);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
 
 .submit-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 32px rgba(102, 126, 234, 0.5);
+  transform: translateY(-1px);
+  background: var(--accent-3) !important;
+  color: var(--accent-ink) !important;
+  box-shadow: 0 16px 32px rgba(134, 211, 160, 0.4);
 }
 
 .submit-button:active {
@@ -654,41 +680,279 @@ const handleSubmit = async () => {
 
 .button-icon {
   margin-right: 8px;
-  font-size: 20px;
+  font-size: 18px;
 }
 
-/* 加载容器 */
+.local-save-tip {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  margin: -4px 0 10px;
+}
+
+/* 加载进度 */
 .loading-container {
   text-align: center;
-  padding: 24px;
-  background: linear-gradient(135deg, #f5f7fa 0%, #ffffff 100%);
-  border-radius: 16px;
-  border: 2px dashed #667eea;
+  padding: 18px;
+  background: var(--card-2);
+  border-radius: var(--radius);
+  border: 1px dashed rgba(134, 211, 160, 0.45);
 }
 
 .loading-status {
-  margin-top: 16px;
-  color: #667eea;
-  font-size: 18px;
+  margin-top: 12px;
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ============ 右侧栏 ============ */
+.side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: sticky;
+  top: 20px;
+}
+
+/* 白色高亮预览卡 */
+.spotlight-card {
+  background: linear-gradient(140deg, #e9f9ef 0%, #f1ecff 55%, #ffe9f1 100%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  color: var(--paper-ink);
+  border-radius: var(--radius-xl);
+  padding: 20px;
+  box-shadow: 0 18px 44px rgba(150, 120, 170, 0.18);
+  animation: fadeInUp 0.5s ease-out;
+}
+
+.spotlight-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pill-lime {
+  background: #ffd6e2;
+  color: #8a3550;
+  padding: 4px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.pill-gray {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-2);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.spotlight-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+.spotlight-sub {
+  font-size: 13px;
+  color: var(--paper-muted);
+  margin-top: 5px;
+}
+
+.spotlight-rows {
+  margin: 14px 0;
+  padding: 12px 0;
+  border-top: 1px solid rgba(125, 116, 137, 0.16);
+  border-bottom: 1px solid rgba(125, 116, 137, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.spotlight-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.row-label {
+  color: var(--paper-muted);
+  flex-shrink: 0;
+}
+
+.row-val {
+  font-weight: 700;
+  color: var(--paper-ink);
+  text-align: right;
+  word-break: break-word;
+}
+
+.spotlight-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.mini-tag {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-2);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 500;
 }
 
-/* 动画 */
-@keyframes fadeInDown {
-  from {
-    opacity: 0;
-    transform: translateY(-30px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.mini-tag.muted {
+  opacity: 0.55;
 }
 
+.spotlight-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.pill-soft {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-2);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.review-link {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+  transition: color 0.18s ease;
+}
+
+.review-link:hover {
+  color: var(--accent-text);
+}
+
+/* 数据小卡片 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stat-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 108px;
+  box-shadow: 0 4px 16px rgba(150, 122, 172, 0.05);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.stat-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+
+.stat-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-num {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1;
+  letter-spacing: -0.5px;
+}
+
+.stat-sub {
+  font-size: 11px;
+  color: var(--faint);
+  margin-top: 6px;
+  letter-spacing: 0.04em;
+}
+
+/* AI 分析卡 */
+.analysis-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+}
+
+.analysis-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+.spark {
+  color: #d98aa8;
+  font-size: 15px;
+}
+
+.analysis-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.analysis-list li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.analysis-list li::before {
+  content: '◇';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 1.9;
+}
+
+/* 动画 */
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(30px);
+    transform: translateY(16px);
   }
   to {
     opacity: 1;
@@ -696,60 +960,80 @@ const handleSubmit = async () => {
   }
 }
 
-/* 移动端适配：单页面响应式 */
+/* ============ 响应式 ============ */
+@media (max-width: 1100px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+@media (max-width: 992px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 手机端把预览/数据卡放到表单前，先看概览再填表 */
+  .side-col {
+    order: -1;
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .spotlight-card {
+    grid-column: 1 / -1;
+  }
+
+  .stat-grid {
+    grid-column: 1 / -1;
+  }
+
+  .analysis-card {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 768px) {
-  .home-container {
-    padding: 28px 10px 40px;
-  }
-
   .page-header {
-    margin-bottom: 24px;
-  }
-
-  .icon-wrapper {
-    margin-bottom: 8px;
-  }
-
-  .icon {
-    font-size: 52px;
+    margin-bottom: 16px;
+    gap: 12px;
   }
 
   .page-title {
-    font-size: 32px;
-    letter-spacing: 1px;
-    margin-bottom: 10px;
+    font-size: 28px;
+    margin: 10px 0 6px;
   }
 
   .page-subtitle {
-    font-size: 14px;
-    padding: 0 8px;
-    line-height: 1.5;
+    font-size: 13px;
+  }
+
+  .header-chip {
+    font-size: 11px;
+    padding: 6px 12px;
   }
 
   .form-card {
-    border-radius: 16px;
+    border-radius: 18px !important;
   }
 
   .form-card :deep(.ant-card-body) {
-    padding: 16px 12px;
+    padding: 14px 12px;
   }
 
   .form-section {
-    margin-bottom: 18px;
+    margin-bottom: 14px;
     padding: 14px 12px;
     border-radius: 12px;
   }
 
-  .form-section:hover {
-    transform: none;
-  }
-
   .section-header {
-    margin-bottom: 14px;
+    margin-bottom: 12px;
   }
 
   .section-title {
-    font-size: 16px;
+    font-size: 13px;
   }
 
   .form-card :deep(.ant-form-item) {
@@ -757,18 +1041,55 @@ const handleSubmit = async () => {
   }
 
   .preference-tag :deep(.ant-checkbox-wrapper) {
-    padding: 6px 10px;
-    font-size: 13px;
+    padding: 6px 11px;
+    font-size: 12px;
   }
 
   .submit-button {
     height: 48px;
-    font-size: 16px;
+    font-size: 15px;
   }
 
   .local-save-tip {
-    font-size: 12px;
+    font-size: 11.5px;
     margin: -2px 0 8px;
+  }
+
+  .spotlight-card {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .spotlight-title {
+    font-size: 22px;
+  }
+
+  .stat-grid {
+    gap: 8px;
+  }
+
+  .stat-card {
+    min-height: 92px;
+    padding: 11px 10px 10px;
+    border-radius: 14px;
+  }
+
+  .stat-label {
+    font-size: 10px;
+    margin-bottom: 8px;
+  }
+
+  .stat-num {
+    font-size: 22px;
+  }
+
+  .stat-sub {
+    font-size: 10px;
+  }
+
+  .analysis-card {
+    padding: 14px;
+    border-radius: 14px;
   }
 }
 </style>

@@ -2058,58 +2058,600 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 /* 确认行程弹窗（a-modal 挂载在 body 下，使用非 scoped 样式） */
 .trip-confirm-modal .trip-confirm-tip {
   margin: 0 0 12px;
-  color: #4b5563;
+  color: var(--text-2);
   font-size: 14px;
   font-weight: 600;
 }
 
 .trip-confirm-modal .trip-confirm-option {
-  border: 1px solid #dbe4f0;
-  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
   padding: 14px 16px;
   margin-bottom: 12px;
   cursor: pointer;
-  background: #fafcff;
+  background: var(--card-2);
   transition: all 0.18s ease;
 }
 
 .trip-confirm-modal .trip-confirm-option:hover {
-  border-color: #7c8ff0;
-  background: #f2f6ff;
-  box-shadow: 0 4px 14px rgba(102, 126, 234, 0.16);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
 }
 
 .trip-confirm-modal .trip-confirm-option.disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   pointer-events: none;
 }
 
 .trip-confirm-modal .trip-confirm-opt-title {
   font-size: 15px;
   font-weight: 700;
-  color: #1f2d3d;
+  color: var(--text);
   margin-bottom: 6px;
 }
 
 .trip-confirm-modal .trip-confirm-opt-desc {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--muted);
   line-height: 1.7;
 }
 
 .trip-confirm-modal .trip-confirm-opt-desc code {
-  background: #eef2f7;
-  border-radius: 4px;
-  padding: 1px 5px;
+  background: var(--card-3);
+  border-radius: 5px;
+  padding: 1px 6px;
   font-size: 12px;
-  color: #6d28d9;
+  color: var(--accent);
 }
 
 .trip-confirm-modal .trip-confirm-loading {
   margin: 4px 0 0;
-  color: #4c51bf;
+  color: var(--accent);
   font-size: 13px;
   font-weight: 600;
 }
 </style>
 
+<style scoped>
+/* ============================================================
+   深色主题覆盖（参考仪表盘卡片风格）
+   ============================================================ */
+.result-container {
+  min-height: 100vh;
+  background: transparent;
+  padding: 0;
+}
+
+.page-header {
+  max-width: 1320px;
+  margin: 0 auto 16px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.back-button {
+  border-radius: 999px;
+}
+
+/* ============ 多版本修订区 ============ */
+.revision-bar {
+  max-width: 1320px;
+  margin: 0 auto 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  padding: 18px 20px;
+  box-shadow: none;
+  animation: none;
+}
+
+.revision-title {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.version-tab {
+  padding: 5px 14px;
+  background: var(--card-2);
+  color: var(--text-2);
+  border: 1px solid var(--line-strong);
+  font-size: 12.5px;
+}
+
+.version-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.version-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.version-tab.pending {
+  background: transparent;
+  color: var(--faint);
+  border-style: dashed;
+}
+
+.version-tab.pending:hover {
+  border-color: var(--line-strong);
+  color: var(--faint);
+}
+
+.feedback-row :deep(textarea),
+.feedback-row :deep(.ant-input) {
+  background: #fbf8fd !important;
+}
+
+.regen-btn {
+  height: 48px;
+  min-width: 140px;
+  border-radius: 999px !important;
+}
+
+.feedback-history {
+  color: var(--muted);
+}
+
+.local-save-note {
+  max-width: 1320px;
+  margin: 0 auto 20px;
+  background: var(--lav-soft);
+  border: 1px solid #ddd0f7;
+  border-radius: 14px;
+  color: #5e4e8c;
+}
+
+.local-save-note b {
+  color: #6a4fc4;
+}
+
+/* ============ 布局 ============ */
+.content-wrapper {
+  max-width: 1320px;
+  gap: 20px;
+}
+
+.side-nav {
+  width: 210px;
+}
+
+.side-nav :deep(.ant-menu) {
+  background: var(--card) !important;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+  padding: 8px;
+}
+
+.side-nav :deep(.ant-menu-item),
+.side-nav :deep(.ant-menu-submenu-title) {
+  margin: 2px 0;
+  height: 38px;
+  line-height: 38px;
+  border-radius: 10px;
+  color: var(--text-2) !important;
+  font-size: 13px;
+}
+
+.side-nav :deep(.ant-menu-item:hover),
+.side-nav :deep(.ant-menu-submenu-title:hover) {
+  background: var(--card-3) !important;
+  color: var(--text) !important;
+}
+
+.side-nav :deep(.ant-menu-item-selected) {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-weight: 700;
+}
+
+.side-nav :deep(.ant-menu-sub .ant-menu-item) {
+  padding-left: 36px !important;
+}
+
+/* ============ 卡片统一 ============ */
+:deep(.ant-card) {
+  border-radius: var(--radius-lg) !important;
+  box-shadow: 0 5px 18px rgba(150, 122, 172, 0.06) !important;
+  margin-bottom: 18px;
+  animation: none;
+  background: var(--card) !important;
+  border: 1px solid var(--line) !important;
+}
+
+:deep(.ant-card:hover) {
+  box-shadow: none;
+}
+
+:deep(.ant-card-head) {
+  background: transparent !important;
+  border-bottom: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0 !important;
+  min-height: 52px;
+  padding: 0 20px !important;
+  color: var(--text) !important;
+}
+
+:deep(.ant-card-head-title) {
+  color: var(--text) !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  padding: 14px 0 !important;
+}
+
+:deep(.ant-card-head-title span) {
+  color: var(--text) !important;
+}
+
+:deep(.ant-card-body) {
+  color: var(--text-2);
+}
+
+/* ============ 行程概览 ============ */
+.info-label {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.info-value {
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* ============ 预算 ============ */
+.budget-grid {
+  gap: 12px;
+}
+
+.budget-item {
+  text-align: left;
+  padding: 14px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.budget-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.budget-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.1;
+  letter-spacing: -0.3px;
+}
+
+.budget-total {
+  padding: 16px 18px;
+  background: linear-gradient(135deg, #b9ecc9 0%, #cfc0f3 100%);
+  border-radius: 16px;
+  color: #22342c;
+}
+
+.total-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(34, 52, 44, 0.72);
+}
+
+.total-value {
+  font-size: 26px;
+  font-weight: 800;
+  color: #1f2e27;
+}
+
+/* ============ 地图 ============ */
+.map-card {
+  min-height: 500px;
+}
+
+.map-card :deep(.ant-card-body) {
+  height: calc(100% - 52px);
+}
+
+/* ============ 每日行程 ============ */
+.day-title {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.day-date {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.days-card {
+  margin-top: 18px;
+}
+
+.days-card :deep(.ant-collapse-item) {
+  background: var(--card-2) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 14px !important;
+  margin-bottom: 14px;
+}
+
+.days-card :deep(.ant-collapse-header) {
+  background: transparent !important;
+  padding: 14px 18px !important;
+  color: var(--text) !important;
+}
+
+.days-card :deep(.ant-collapse-content) {
+  background: transparent !important;
+  border-top: 1px solid var(--line) !important;
+}
+
+.days-card :deep(.ant-collapse-content-box) {
+  padding: 18px;
+}
+
+.day-info {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.info-row .label {
+  color: var(--muted);
+  font-weight: 500;
+  min-width: 96px;
+}
+
+.info-row .value {
+  color: var(--text);
+}
+
+.main-content :deep(p) {
+  color: var(--text-2);
+}
+
+.main-content :deep(p strong) {
+  color: var(--text);
+}
+
+/* ============ 景点卡片 ============ */
+.attraction-image-wrapper {
+  border-radius: 12px;
+}
+
+.attraction-badge {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: none;
+  font-weight: 800;
+  width: 32px;
+  height: 32px;
+}
+
+.badge-number {
+  font-size: 15px;
+}
+
+.ticket-tag {
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  box-shadow: none;
+  font-weight: 700;
+}
+
+.ticket-tag.ticket-paid {
+  background: #ffb3c4;
+  color: #6b2138;
+}
+
+.ticket-tag.ticket-free {
+  background: #b7e8c7;
+  color: #1c5232;
+}
+
+.ticket-tag.ticket-partial {
+  background: var(--lemon);
+  color: #5e4400;
+}
+
+/* ============ 天气卡片 ============ */
+.weather-card {
+  background: var(--sky-soft) !important;
+  border: 1px solid #d5ebf9 !important;
+  border-radius: 14px;
+}
+
+.weather-card:hover {
+  transform: translateY(-2px);
+  box-shadow: none;
+}
+
+.weather-date {
+  color: #3d84ab;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.weather-label {
+  color: var(--muted);
+}
+
+.weather-value {
+  color: var(--text);
+}
+
+.weather-wind {
+  color: var(--muted);
+  border-top: 1px dashed #cfe6f4;
+}
+
+/* ============ 酒店卡片 ============ */
+.hotel-card {
+  background: var(--lav-soft) !important;
+  border: 1px solid #e2d8f8 !important;
+}
+
+.hotel-card :deep(.ant-card-head) {
+  background: transparent !important;
+}
+
+.hotel-title {
+  color: var(--text) !important;
+}
+
+.hotel-card :deep(.ant-descriptions-item-label),
+.hotel-card :deep(.ant-descriptions-item-content) {
+  background: transparent !important;
+}
+
+/* ============ 回到顶部 ============ */
+.back-top-button {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 12px 28px rgba(134, 211, 160, 0.32);
+  font-weight: 800;
+}
+
+.back-top-button:hover {
+  transform: scale(1.06);
+  box-shadow: 0 14px 32px rgba(134, 211, 160, 0.42);
+}
+
+/* ============ 确认行程：白色高亮卡片 ============ */
+.confirm-section {
+  margin-top: 20px;
+  background: linear-gradient(140deg, #e9f9ef 0%, #f1ecff 55%, #ffe9f1 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 18px 44px rgba(150, 120, 170, 0.2);
+  padding: 22px 24px;
+}
+
+.confirm-title {
+  color: var(--paper-ink);
+  font-size: 20px;
+}
+
+.confirm-desc {
+  color: var(--paper-muted);
+}
+
+.confirm-state.saved {
+  color: #2f7d4f;
+}
+
+.confirm-state.session {
+  color: #a67312;
+}
+
+.confirm-section .confirm-btn {
+  background: var(--accent) !important;
+  color: var(--accent-ink) !important;
+  border: none !important;
+  border-radius: 999px !important;
+  height: 48px;
+  padding: 0 32px;
+  font-weight: 800;
+  box-shadow: 0 10px 24px rgba(134, 211, 160, 0.35);
+}
+
+.confirm-section .confirm-btn:hover {
+  background: var(--accent-3) !important;
+  color: var(--accent-ink) !important;
+}
+
+/* ============ 响应式 ============ */
+@media (max-width: 992px) {
+  .side-nav {
+    display: none;
+  }
+
+  .map-card {
+    min-height: 360px;
+  }
+
+  .map-card :deep(.ant-card-body) {
+    height: 360px;
+  }
+}
+
+@media (max-width: 768px) {
+  .page-header {
+    margin-bottom: 12px;
+  }
+
+  .revision-bar {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .local-save-note {
+    font-size: 12px;
+    padding: 8px 12px;
+    margin-bottom: 14px;
+  }
+
+  .map-card {
+    min-height: 300px;
+  }
+
+  .map-card :deep(.ant-card-body) {
+    height: 300px;
+  }
+
+  .budget-value {
+    font-size: 18px;
+  }
+
+  .total-value {
+    font-size: 22px;
+  }
+
+  .attraction-image {
+    height: 170px;
+  }
+
+  .info-row .label {
+    min-width: 0;
+  }
+
+  .regen-btn {
+    width: 100%;
+    height: 44px;
+    min-width: 0;
+  }
+
+  .main-content :deep(.ant-collapse-content-box) {
+    padding: 12px;
+  }
+
+  .confirm-section {
+    margin-top: 16px;
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+
+  .confirm-title {
+    font-size: 18px;
+  }
+
+  .confirm-desc {
+    font-size: 12px;
+  }
+
+  .confirm-section .confirm-btn {
+    width: 100%;
+    height: 46px;
+    font-size: 15px;
+  }
+}
+</style>

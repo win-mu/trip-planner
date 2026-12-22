@@ -1,33 +1,50 @@
 <template>
-  <div id="app">
-    <a-layout style="min-height: 100vh">
-      <a-layout-header class="app-header">
-        <div class="header-inner">
-          <div class="brand" @click="goHome">
-            <span class="brand-full">🌍 智能旅行助手</span>
-            <span class="brand-short">🌍 旅行助手</span>
-          </div>
-          <nav class="nav-links">
-            <router-link to="/" class="nav-link" :class="{ active: route.path === '/' }">
-              ✈️ 新行程
+  <div class="app-shell">
+    <!-- 左侧栏（桌面端）/ 顶栏（移动端） -->
+    <aside class="app-sidebar">
+      <div class="brand" @click="goHome">
+        <span class="brand-mark">✦</span>
+        <div class="brand-text">
+          <strong>智能旅行助手</strong>
+          <span>AI TRIP PLANNER</span>
+        </div>
+      </div>
+
+      <nav class="side-groups">
+        <div class="side-group">
+          <div class="side-group-label">Workspace</div>
+          <div class="side-nav-card">
+            <router-link to="/" class="side-item" :class="{ active: route.path === '/' }">
+              <span class="side-glyph">✈</span>
+              <span class="side-label">新行程</span>
             </router-link>
             <router-link
               to="/history"
-              class="nav-link"
+              class="side-item"
               :class="{ active: route.path === '/history' }"
             >
-              🕘 我的行程
+              <span class="side-glyph">◷</span>
+              <span class="side-label">我的行程</span>
             </router-link>
-          </nav>
+          </div>
         </div>
-      </a-layout-header>
-      <a-layout-content style="padding: 24px">
-        <router-view />
-      </a-layout-content>
-      <a-layout-footer style="text-align: center">
-        智能旅行助手 ©2025 基于HelloAgents框架
-      </a-layout-footer>
-    </a-layout>
+      </nav>
+
+      <div class="side-foot-card">
+        <span class="side-foot-dot"></span>
+        <div class="side-foot-text">
+          <strong>本地存储</strong>
+          <span>行程仅保存在当前设备浏览器，不上传服务器</span>
+        </div>
+      </div>
+
+      <div class="side-copyright">© 2025 智能旅行助手 · HelloAgents</div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="app-main">
+      <router-view />
+    </main>
   </div>
 </template>
 
@@ -41,103 +58,290 @@ const goHome = () => router.push('/')
 
 <style>
 #app {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    'Noto Sans', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
 }
 
-#app .app-header {
-  background: #001529;
-  padding: 0 50px;
-  height: 64px;
-  line-height: 64px;
+.app-shell {
+  min-height: 100vh;
+  background: transparent;
 }
 
-.header-inner {
-  max-width: 1400px;
-  margin: 0 auto;
-  height: 100%;
+/* ============ 左侧栏 ============ */
+.app-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 264px;
+  padding: 22px 16px 18px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(14px);
+  border-right: 1px solid var(--line);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  gap: 22px;
+  overflow-y: auto;
+  z-index: 100;
 }
 
 .brand {
-  color: #fff;
-  font-size: 22px;
-  font-weight: bold;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.brand-short {
-  display: none;
-}
-
-.nav-links {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 100%;
+  gap: 12px;
+  padding: 4px 6px;
+  cursor: pointer;
+  user-select: none;
 }
 
-.nav-link {
-  color: rgba(255, 255, 255, 0.72);
-  padding: 6px 14px;
-  border-radius: 8px;
-  font-size: 14px;
-  line-height: 1.4;
-  white-space: nowrap;
-  text-decoration: none;
-  transition: all 0.2s ease;
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #b9ecc9 0%, #c3b2ef 100%);
+  color: #2c3a4a;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 800;
+  flex-shrink: 0;
+  box-shadow: 0 6px 16px rgba(150, 120, 170, 0.18);
 }
 
-.nav-link:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
 }
 
-.nav-link.active {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.18);
+.brand-text strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.2px;
+}
+
+.brand-text span {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--faint);
+  margin-top: 3px;
+}
+
+.side-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.side-group-label {
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+  padding: 0 8px;
+  margin-bottom: 8px;
 }
 
-/* 移动端适配：收窄框架内边距，避免横向滚动 */
-@media (max-width: 768px) {
-  #app .app-header {
-    padding: 0 12px !important;
-    height: 56px !important;
-    line-height: 56px !important;
+.side-nav-card {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  color: var(--text-2);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: background 0.18s ease, color 0.18s ease;
+  position: relative;
+}
+
+.side-glyph {
+  width: 22px;
+  text-align: center;
+  font-size: 16px;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.side-item:hover {
+  background: var(--card-3);
+  color: var(--text);
+}
+
+.side-item.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.side-item.active::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  margin-left: auto;
+  box-shadow: 0 0 0 4px rgba(134, 211, 160, 0.2);
+}
+
+.side-foot-card {
+  margin-top: auto;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.side-foot-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  margin-top: 5px;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 4px rgba(134, 211, 160, 0.2);
+}
+
+.side-foot-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.side-foot-text strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.side-foot-text span {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.side-copyright {
+  font-size: 11px;
+  color: var(--faint);
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* ============ 主内容区 ============ */
+.app-main {
+  margin-left: 264px;
+  min-height: 100vh;
+  padding: 28px 32px 48px;
+  background: transparent;
+}
+
+/* ============ 移动端：侧栏收成顶栏 ============ */
+@media (max-width: 992px) {
+  .app-sidebar {
+    position: sticky;
+    top: 0;
+    left: auto;
+    bottom: auto;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    overflow: visible;
   }
 
   .brand {
-    font-size: 16px !important;
+    padding: 0;
+    gap: 8px;
+    flex-shrink: 0;
   }
 
-  .brand-full {
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    font-size: 16px;
+  }
+
+  .brand-text strong {
+    font-size: 14px;
+  }
+
+  .brand-text span {
     display: none;
   }
 
-  .brand-short {
-    display: inline;
+  .side-groups {
+    flex-direction: row;
+    margin-left: auto;
   }
 
-  .nav-links {
-    gap: 4px;
+  .side-group-label,
+  .side-foot-card,
+  .side-copyright {
+    display: none;
   }
 
-  .nav-link {
-    padding: 4px 8px;
+  .side-nav-card {
+    flex-direction: row;
+    padding: 4px;
+    border-radius: 14px;
+    gap: 2px;
+  }
+
+  .side-item {
+    padding: 8px 12px;
+    font-size: 13px;
+    gap: 6px;
+    border-radius: 10px;
+    white-space: nowrap;
+  }
+
+  .side-glyph {
+    width: auto;
     font-size: 13px;
   }
 
-  #app .ant-layout-content {
-    padding: 12px !important;
+  .side-item.active::after {
+    display: none;
   }
 
-  #app .ant-layout-footer {
-    padding: 12px !important;
+  .app-main {
+    margin-left: 0;
+    padding: 16px 12px 36px;
+  }
+}
+
+@media (max-width: 420px) {
+  .brand-text strong {
+    font-size: 13px;
+  }
+
+  .side-item {
+    padding: 7px 9px;
     font-size: 12px;
   }
 }
