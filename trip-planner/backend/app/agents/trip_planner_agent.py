@@ -504,7 +504,7 @@ def budget_estimation_node(state: TripState) -> dict:
 
 【需要你估算的景点】
 {unknown_list}
-请根据你对这些景点的了解，估算门票价格（免费景点填0），并判断收费类型 ticket_type：\n- "free"：不收费，免费开放；\n- "paid"：收费，需要购买门票；\n- "partial"：含收费，景点主体/部分区域免费，但内部部分小景点或项目另行收费（如古城古镇古街、城市湖泊公园等）。\n注意：博物馆/纪念馆/公园通常免费或低价，名胜古迹/主题公园收费较高。\n请为上面列出的每个景点都在 ticket_details 中返回 price 和 ticket_type。
+请根据你对这些景点的了解，估算门票价格（免费景点填0），并判断收费类型 ticket_type：\n- "free"：不收费，免费开放；\n- "paid"：收费，需要购买门票；\n- "partial"：含收费，景点主体/部分区域免费，但内部部分小景点或项目另行收费（如古城古镇古街、城市湖泊公园等）。\n注意：博物馆/纪念馆/公园通常免费或低价，名胜古迹/主题公园收费较高。\n必须保证 price 与 ticket_type 一致：price > 0 时只能是 paid 或 partial，price = 0 时只能是 free 或 partial（不能标 free 又收门票钱）。\n请为上面列出的每个景点都在 ticket_details 中返回 price 和 ticket_type。
 
 【餐饮/交通/住宿价格参考（按 {budget_level} 档位）】
 - 餐饮：{ranges['meal']} 元/人/天
@@ -602,7 +602,8 @@ def budget_estimation_node(state: TripState) -> dict:
         if not name:
             continue
         p = t.get("price")
-        if p is not None:
+        # 千帆搜索已确认的价格优先，LLM 估算只补缺失项
+        if p is not None and name not in price_map:
             try:
                 price_map[name] = max(0, min(int(p), 500))
             except (TypeError, ValueError):
@@ -615,23 +616,48 @@ def budget_estimation_node(state: TripState) -> dict:
     _PARTIAL_KEYWORDS = ("古城", "古镇", "古街", "老街", "村", "寨", "湖")
 
     itinerary = state.get("itinerary", {})
+    resolved: dict = {}  # 去重后的景点门票明细（与标签同源，保证标签、单价、预算一致）
     for day in itinerary.get("days") or []:
         for a in day.get("attractions") or []:
             nm = (a.get("name") or "").strip()
             if not nm:
                 continue
             p = _lookup_by_name(nm, price_map)
-            if p is not None:
-                a["ticket_price"] = int(p)
-            tt = _lookup_by_name(nm, type_map)
+            price = int(p) if p is not None else 0
+            tt = _lookup_by_name(nm, type_map) or ""
+            # 修正冲突：标了「不收费」却有门票价 → 按实际价格判为收费
+            if tt == "free" and price > 0:
+                tt = "paid"
             if not tt:
-                if p is not None and int(p) > 0:
+                if price > 0:
                     tt = "paid"
                 elif any(kw in nm for kw in _PARTIAL_KEYWORDS):
                     tt = "partial"
                 else:
                     tt = "free"
+            a["ticket_price"] = price
             a["ticket_type"] = tt
+            if nm not in resolved:
+                resolved[nm] = {"name": nm, "price": price, "ticket_type": tt}
+
+    # 门票预算按景点实际门票单价 × 人数重新计算，不再直接信任 LLM 给出的 total_attractions
+    calc_attractions = (
+        sum(item["price"] for item in resolved.values()) * people_count
+        if include_ticket else 0
+    )
+    budget["ticket_details"] = list(resolved.values())
+    budget["total_attractions"] = calc_attractions
+    total_hotels = int(budget.get("total_hotels") or 0)
+    total_meals = int(budget.get("total_meals") or 0)
+    total_transportation = int(budget.get("total_transportation") or 0)
+    total_cost = calc_attractions + total_hotels + total_meals + total_transportation
+    budget["total_hotels"] = total_hotels
+    budget["total_meals"] = total_meals
+    budget["total_transportation"] = total_transportation
+    budget["total"] = total_cost
+    budget["per_person_cost"] = total_cost // max(people_count, 1)
+    budget["display_cost"] = budget["per_person_cost"] if price_type == "人均" else total_cost
+    budget["price_type"] = price_type
 
     # 把预算写入行程
     itinerary["budget"] = budget

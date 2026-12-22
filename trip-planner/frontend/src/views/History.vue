@@ -304,7 +304,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
-import type { Attraction, TripPlan } from '@/types'
+import type { TripPlan } from '@/types'
+import { getTicketStatus, reconcileTicketInfo } from '@/utils/ticket'
 import {
   listTripHistory,
   deleteTripHistory,
@@ -336,6 +337,12 @@ const load = async () => {
   try {
     records.value = await listTripHistory()
     sessionRecords.value = listSessionHistory()
+    // 兼容旧版历史记录：补齐收费标签与门票价格
+    for (const rec of [...records.value, ...sessionRecords.value]) {
+      for (const v of rec.versions || []) {
+        if (v.plan) v.plan = reconcileTicketInfo(v.plan) as TripPlan
+      }
+    }
   } finally {
     loading.value = false
   }
@@ -372,14 +379,6 @@ const shortDate = (date?: string): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date)
   if (!m) return date
   return `${Number(m[2])}月${Number(m[3])}日`
-}
-
-const getTicketStatus = (item: Attraction): 'paid' | 'free' | 'partial' => {
-  const raw = String(item.ticket_type ?? '').trim().toLowerCase()
-  if (['partial', 'part', '含收费', '部分收费'].includes(raw)) return 'partial'
-  if (['paid', 'charge', '收费'].includes(raw)) return 'paid'
-  if (['free', '不收费', '免费'].includes(raw)) return 'free'
-  return Number(item.ticket_price) > 0 ? 'paid' : 'free'
 }
 
 const openRecord = (rec: TripHistoryRecord, versionNo?: number) => {

@@ -1,6 +1,6 @@
 """数据模型定义"""
 
-from typing import List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field, field_validator
 from datetime import date
 
@@ -155,6 +155,7 @@ class Budget(BaseModel):
     total_meals: int = Field(default=0, description="餐饮总费用")
     total_transportation: int = Field(default=0, description="交通总费用")
     total: int = Field(default=0, description="总费用")
+    ticket_details: Optional[List[Dict[str, Any]]] = Field(default=None, description="各景点门票明细（名称、单价、收费类型），与景点标签同源")
 
 
 class TripPlan(BaseModel):

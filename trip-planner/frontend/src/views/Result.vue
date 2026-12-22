@@ -431,6 +431,7 @@ import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import type { TripPlan, TripFormData, Attraction } from '@/types'
 import { generateTripPlan } from '@/services/api'
+import { getTicketStatus, reconcileTicketInfo } from '@/utils/ticket'
 import {
   generateTripId,
   saveTripHistory,
@@ -461,15 +462,6 @@ const TICKET_LABELS: Record<string, string> = {
   paid: '收费',
   free: '不收费',
   partial: '含收费'
-}
-
-const getTicketStatus = (item: Attraction): 'paid' | 'free' | 'partial' => {
-  const raw = String(item.ticket_type ?? '').trim().toLowerCase()
-  if (['partial', 'part', '含收费', '部分收费'].includes(raw)) return 'partial'
-  if (['paid', 'charge', '收费'].includes(raw)) return 'paid'
-  if (['free', '不收费', '免费'].includes(raw)) return 'free'
-  // 后端未提供 ticket_type 时，按门票价格兜底判断
-  return Number(item.ticket_price) > 0 ? 'paid' : 'free'
 }
 
 const getTicketLabel = (item: Attraction): string => TICKET_LABELS[getTicketStatus(item)]
@@ -586,6 +578,10 @@ onMounted(async () => {
     // 恢复版本记录（没有则只有第1版）
     const vs = sessionStorage.getItem('tripVersions')
     versions.value = vs ? JSON.parse(vs) : { 1: JSON.parse(data) }
+    // 兼容旧版历史记录：用预算门票明细补齐收费标签，保证标签与门票预算一致
+    Object.keys(versions.value).forEach((k) => {
+      versions.value[Number(k)] = reconcileTicketInfo(versions.value[Number(k)])
+    })
     const req = sessionStorage.getItem('tripRequest')
     if (req) tripRequest.value = JSON.parse(req)
     const fb = sessionStorage.getItem('tripVersionFeedbacks')
@@ -603,7 +599,7 @@ onMounted(async () => {
     const maxNo = Math.max(...Object.keys(versions.value).map(Number))
     currentVersion.value = savedCur && versions.value[savedCur] ? savedCur : maxNo
     if (versions.value[currentVersion.value]) {
-      tripPlan.value = JSON.parse(JSON.stringify(versions.value[currentVersion.value]))
+      tripPlan.value = reconcileTicketInfo(JSON.parse(JSON.stringify(versions.value[currentVersion.value])))
     }
     // 等待DOM渲染完成后：地图在「预算·地图·天气」分页可见时再初始化
     await nextTick()
@@ -630,7 +626,7 @@ const persistVersions = () => {
 const switchVersion = async (n: number) => {
   if (n === currentVersion.value || !versions.value[n]) return
   currentVersion.value = n
-  tripPlan.value = JSON.parse(JSON.stringify(versions.value[n]))
+  tripPlan.value = reconcileTicketInfo(JSON.parse(JSON.stringify(versions.value[n])))
   persistVersions()
   await nextTick()
   await refreshMap()
@@ -659,11 +655,11 @@ const regenerate = async () => {
     const response = await generateTripPlan(requestData)
     if (response.success && response.data) {
       const next = versionList.value.length + 1
-      versions.value[next] = response.data
+      versions.value[next] = reconcileTicketInfo(response.data)
       versionFeedbacks.value[next] = fb
       currentVersion.value = next
       versionTimes.value[next] = new Date().toISOString()
-      tripPlan.value = JSON.parse(JSON.stringify(response.data))
+      tripPlan.value = reconcileTicketInfo(JSON.parse(JSON.stringify(response.data)))
       feedbackText.value = ''
       persistVersions()
       confirmState.value = ''
