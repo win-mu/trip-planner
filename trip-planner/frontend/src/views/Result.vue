@@ -308,7 +308,7 @@
         <a-card id="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0" title="天气信息" style="margin-top: 20px" :bordered="false">
         <a-list
           :data-source="tripPlan.weather_info"
-          :grid="{ gutter: 16, column: isMobile ? 1 : 3 }"
+          :grid="{ gutter: isMobile ? 8 : 16, column: isMobile ? 2 : 3 }"
         >
           <template #renderItem="{ item }">
             <a-list-item>
@@ -2652,6 +2652,145 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
     width: 100%;
     height: 46px;
     font-size: 15px;
+  }
+
+  /* ===== 移动端紧凑排版：景点、天气等卡片缩小，减少纵向滚动（电脑端不受影响） ===== */
+  .main-content :deep(.ant-card) {
+    margin-bottom: 12px;
+  }
+
+  .main-content :deep(.ant-card-head) {
+    min-height: 40px;
+    padding: 0 12px !important;
+  }
+
+  .main-content :deep(.ant-card-head-title) {
+    font-size: 14px !important;
+    padding: 9px 0 !important;
+  }
+
+  .main-content :deep(.ant-card-body) {
+    padding: 12px;
+  }
+
+  .map-card :deep(.ant-card-body) {
+    padding: 0;
+  }
+
+  .days-card :deep(.ant-collapse-header) {
+    padding: 10px 12px !important;
+  }
+
+  .days-card :deep(.ant-collapse-content-box) {
+    padding: 10px !important;
+  }
+
+  .days-card :deep(.ant-divider) {
+    margin: 10px 0;
+  }
+
+  .day-info {
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border-radius: 12px;
+  }
+
+  .day-header {
+    gap: 0;
+    flex-direction: row;
+    align-items: baseline;
+  }
+
+  .day-title {
+    font-size: 15px;
+  }
+
+  .day-date {
+    font-size: 12px;
+  }
+
+  /* 景点卡片紧凑版 */
+  .attraction-card {
+    margin-bottom: 10px !important;
+  }
+
+  .attraction-card :deep(.ant-card-body) {
+    padding: 9px 11px;
+  }
+
+  .attraction-image-wrapper {
+    margin-bottom: 7px;
+    border-radius: 10px;
+  }
+
+  .attraction-image {
+    height: 108px;
+  }
+
+  .attraction-badge {
+    top: 8px;
+    left: 8px;
+    width: 24px;
+    height: 24px;
+  }
+
+  .badge-number {
+    font-size: 12px;
+  }
+
+  .ticket-tag {
+    top: 8px;
+    right: 8px;
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+
+  .attraction-card :deep(p) {
+    margin: 2px 0;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  /* 天气卡片紧凑版（2 列） */
+  .weather-card {
+    margin-bottom: 8px !important;
+    border-radius: 12px;
+  }
+
+  .weather-card :deep(.ant-card-body) {
+    padding: 10px 10px 8px;
+  }
+
+  .weather-date {
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+
+  .weather-info-row {
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+
+  .weather-icon {
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  .weather-label {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  .weather-value {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .weather-wind {
+    margin-top: 6px;
+    padding-top: 5px;
+    font-size: 10.5px;
+    line-height: 1.4;
   }
 }
 </style>
