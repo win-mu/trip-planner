@@ -72,5 +72,33 @@ export async function healthCheck(): Promise<any> {
   }
 }
 
+export interface RoutePlan {
+  distance: number
+  duration: number
+  route_type: string
+  description: string
+  polyline?: number[][]
+}
+
+/**
+ * 规划两点之间的真实路线（高德步行 / 驾车 / 公交）
+ * origin_address / destination_address 可传地址文本或 "lng,lat" 坐标串
+ */
+export async function planRoute(payload: {
+  origin_address: string
+  destination_address: string
+  origin_city?: string
+  destination_city?: string
+  route_type?: string
+}): Promise<RoutePlan | null> {
+  try {
+    const response = await apiClient.post<{ success: boolean; data?: RoutePlan }>('/api/map/route', payload)
+    return response.data?.success ? response.data.data || null : null
+  } catch (error) {
+    console.warn('路线规划失败:', error)
+    return null
+  }
+}
+
 export default apiClient
 

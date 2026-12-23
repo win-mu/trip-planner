@@ -159,7 +159,102 @@
           </a-row>
         </div>
 
-        <!-- 第三步:额外要求 -->
+        <!-- 第三步:预算与计价 -->
+        <div class="form-section">
+          <div class="section-header">
+            <span class="section-icon">💰</span>
+            <span class="section-title">预算与计价</span>
+          </div>
+
+          <a-row :gutter="24">
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
+              <a-form-item name="origin">
+                <template #label>
+                  <span class="form-label">出发地</span>
+                </template>
+                <a-input
+                  v-model:value="formData.origin"
+                  placeholder="例如: 上海（用于估算往返交通）"
+                  size="large"
+                  class="custom-input"
+                  allow-clear
+                >
+                  <template #prefix>
+                    <span style="color: var(--accent);">🚩</span>
+                  </template>
+                </a-input>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
+              <a-form-item name="budget_level">
+                <template #label>
+                  <span class="form-label">预算档位</span>
+                </template>
+                <a-select v-model:value="formData.budget_level" size="large" class="custom-select">
+                  <a-select-option value="经济">💰 经济（青旅 / 快捷酒店）</a-select-option>
+                  <a-select-option value="舒适">💵 舒适（中端酒店）</a-select-option>
+                  <a-select-option value="豪华">💎 豪华（高端酒店）</a-select-option>
+                </a-select>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
+              <a-form-item name="price_type">
+                <template #label>
+                  <span class="form-label">计价口径</span>
+                </template>
+                <a-radio-group v-model:value="formData.price_type" size="large" class="budget-radio-group">
+                  <a-radio-button value="总价">总价</a-radio-button>
+                  <a-radio-button value="人均">人均</a-radio-button>
+                </a-radio-group>
+              </a-form-item>
+            </a-col>
+          </a-row>
+
+          <a-row :gutter="24">
+            <a-col :span="8" :xs="24" :sm="8" :md="8">
+              <a-form-item name="food_preference">
+                <template #label>
+                  <span class="form-label">餐饮偏好</span>
+                </template>
+                <a-input
+                  v-model:value="formData.food_preference"
+                  placeholder="例如: 本地特色、清淡、不吃辣"
+                  size="large"
+                  class="custom-input"
+                  allow-clear
+                />
+              </a-form-item>
+            </a-col>
+            <a-col :span="8" :xs="12" :sm="8" :md="8">
+              <a-form-item name="include_hotel">
+                <template #label>
+                  <span class="form-label">住宿费计入预算</span>
+                </template>
+                <div class="budget-switch-row">
+                  <a-switch v-model:checked="formData.include_hotel" />
+                  <span class="budget-switch-text">
+                    {{ formData.include_hotel ? '含酒店住宿' : '不含住宿' }}
+                  </span>
+                </div>
+              </a-form-item>
+            </a-col>
+            <a-col :span="8" :xs="12" :sm="8" :md="8">
+              <a-form-item name="include_ticket">
+                <template #label>
+                  <span class="form-label">门票计入预算</span>
+                </template>
+                <div class="budget-switch-row">
+                  <a-switch v-model:checked="formData.include_ticket" />
+                  <span class="budget-switch-text">
+                    {{ formData.include_ticket ? '含景点门票' : '不含门票' }}
+                  </span>
+                </div>
+              </a-form-item>
+            </a-col>
+          </a-row>
+        </div>
+
+        <!-- 第四步:额外要求 -->
         <div class="form-section">
           <div class="section-header">
             <span class="section-icon">💬</span>
@@ -241,6 +336,10 @@
                 <span class="row-label">交通 / 住宿</span>
                 <span class="row-val">{{ formData.transportation }} · {{ formData.accommodation }}</span>
               </div>
+              <div class="spotlight-row">
+                <span class="row-label">预算档位</span>
+                <span class="row-val">{{ formData.budget_level }} · {{ formData.price_type }}计价</span>
+              </div>
             </div>
             <div class="spotlight-tags">
               <span v-for="p in formData.preferences" :key="p" class="mini-tag">{{ p }}</span>
@@ -299,10 +398,26 @@ const loading = ref(false)
 const loadingProgress = ref(0)
 const loadingStatus = ref('')
 
-type TripFormState = Omit<TripFormData, 'start_date' | 'end_date'> & {
+type TripFormState = Omit<
+  TripFormData,
+  | 'start_date'
+  | 'end_date'
+  | 'origin'
+  | 'budget_level'
+  | 'price_type'
+  | 'food_preference'
+  | 'include_hotel'
+  | 'include_ticket'
+> & {
   start_date: Dayjs | null
   end_date: Dayjs | null
   people_count: number
+  origin: string
+  budget_level: string
+  price_type: string
+  food_preference: string
+  include_hotel: boolean
+  include_ticket: boolean
 }
 
 const formData = reactive<TripFormState>({
@@ -314,7 +429,13 @@ const formData = reactive<TripFormState>({
   accommodation: '经济型酒店',
   preferences: [],
   free_text_input: '',
-  people_count: 1
+  people_count: 1,
+  origin: '',
+  budget_level: '舒适',
+  price_type: '总价',
+  food_preference: '',
+  include_hotel: true,
+  include_ticket: true
 })
 
 const dateRangeText = computed(() => {
@@ -383,7 +504,13 @@ const handleSubmit = async () => {
       accommodation: formData.accommodation,
       preferences: formData.preferences,
       free_text_input: formData.free_text_input,
-      people_count: formData.people_count
+      people_count: formData.people_count,
+      origin: formData.origin.trim(),
+      budget_level: formData.budget_level,
+      price_type: formData.price_type,
+      food_preference: formData.food_preference.trim(),
+      include_hotel: formData.include_hotel,
+      include_ticket: formData.include_ticket
     }
 
     const response = await generateTripPlan(requestData)
@@ -652,6 +779,58 @@ const handleSubmit = async () => {
 
 .preference-tag :deep(.ant-checkbox-wrapper-checked:hover) {
   color: var(--accent-ink) !important;
+}
+
+/* 预算与计价：分段按钮 + 开关行 */
+.budget-radio-group {
+  display: flex;
+  width: 100%;
+}
+
+.budget-radio-group :deep(.ant-radio-button-wrapper) {
+  flex: 1;
+  height: 40px;
+  line-height: 38px;
+  text-align: center;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: #ffffff;
+  border-color: var(--line-strong);
+}
+
+.budget-radio-group :deep(.ant-radio-button-wrapper:first-child) {
+  border-start-start-radius: 12px;
+  border-end-start-radius: 12px;
+}
+
+.budget-radio-group :deep(.ant-radio-button-wrapper:last-child) {
+  border-start-end-radius: 12px;
+  border-end-end-radius: 12px;
+}
+
+.budget-radio-group :deep(.ant-radio-button-wrapper-checked) {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-ink) !important;
+}
+
+.budget-radio-group :deep(.ant-radio-button-wrapper-checked::before) {
+  background-color: transparent !important;
+}
+
+.budget-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.budget-switch-text {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.4;
 }
 
 /* 提交按钮 */
@@ -1044,6 +1223,16 @@ const handleSubmit = async () => {
   .preference-tag :deep(.ant-checkbox-wrapper) {
     padding: 6px 11px;
     font-size: 12px;
+  }
+
+  .budget-switch-text {
+    font-size: 12px;
+  }
+
+  .budget-radio-group :deep(.ant-radio-button-wrapper) {
+    height: 38px;
+    line-height: 36px;
+    font-size: 13px;
   }
 
   .submit-button {

@@ -37,6 +37,29 @@
       </div>
 
       <a-spin :spinning="loading">
+        <!-- 搜索 / 城市筛选 / 排序 -->
+        <div v-if="records.length || sessionRecords.length" class="history-toolbar">
+          <a-input
+            v-model:value="keyword"
+            allow-clear
+            placeholder="🔍 搜索标题、城市、景点、偏好或修订要求"
+            class="toolbar-search"
+          />
+          <a-select v-model:value="cityFilter" class="toolbar-select toolbar-city">
+            <a-select-option value="all">全部城市</a-select-option>
+            <a-select-option v-for="c in cityOptions" :key="c" :value="c">{{ c }}</a-select-option>
+          </a-select>
+          <a-select v-model:value="sortBy" class="toolbar-select toolbar-sort">
+            <a-select-option value="updated">最近更新</a-select-option>
+            <a-select-option value="startDate">出行日期 新→旧</a-select-option>
+            <a-select-option value="days">行程天数 多→少</a-select-option>
+          </a-select>
+          <span v-if="filtering" class="toolbar-count">
+            匹配 {{ matchedCount }} / {{ totalCount }} 条
+            <a class="toolbar-reset" @click="resetFilters">清除</a>
+          </span>
+        </div>
+
         <div v-if="records.length || sessionRecords.length" class="stats-grid">
           <div class="stat-card">
             <div class="stat-label">已保存行程</div>
@@ -56,14 +79,14 @@
         </div>
 
         <!-- 本次登录临时记录（仅本次会话有效） -->
-        <div v-if="sessionRecords.length" class="session-section">
+        <div v-if="filteredSessionRecords.length" class="session-section">
           <div class="section-head">
             <span class="section-title">🕐 本次登录临时记录</span>
             <span class="section-sub">* 本网站记录仅本次登入，关闭页面或退出后清除</span>
           </div>
           <div class="history-list">
             <a-card
-              v-for="rec in sessionRecords"
+              v-for="rec in filteredSessionRecords"
               :key="rec.id"
               class="history-card session-card"
               :bordered="false"
@@ -160,14 +183,14 @@
         </div>
 
         <!-- 已保存的行程 -->
-        <div v-if="records.length" class="saved-section">
-          <div v-if="sessionRecords.length" class="section-head">
+        <div v-if="filteredRecords.length" class="saved-section">
+          <div v-if="filteredSessionRecords.length" class="section-head">
             <span class="section-title">💾 已保存的行程</span>
             <span class="section-sub">保存在本设备浏览器，下次打开仍可查看</span>
           </div>
           <div class="history-list">
             <a-card
-              v-for="rec in records"
+              v-for="rec in filteredRecords"
               :key="rec.id"
               class="history-card"
               :bordered="false"
@@ -260,6 +283,15 @@
           </div>
         </div>
 
+        <!-- 筛选无匹配 -->
+        <a-empty
+          v-if="!loading && totalCount > 0 && filtering && !matchedCount"
+          class="history-empty"
+          description="没有匹配的行程，换个关键词或清除筛选试试"
+        >
+          <a-button @click="resetFilters">清除筛选</a-button>
+        </a-empty>
+
         <!-- 空状态 -->
         <a-empty v-if="!loading && !records.length && !sessionRecords.length" class="history-empty">
           <template #description>
@@ -331,6 +363,87 @@ const importing = ref(false)
 const totalVersions = computed(() =>
   records.value.reduce((sum, r) => sum + (r.versions?.length || 0), 0)
 )
+
+// ============ 搜索 / 筛选 / 排序 ============
+const keyword = ref('')
+const cityFilter = ref('all')
+const sortBy = ref<'updated' | 'startDate' | 'days'>('updated')
+
+/** 记录所属城市：优先取原始请求，其次取任一版本行程 */
+const recordCity = (rec: TripHistoryRecord): string => {
+  const fromReq = (rec.request?.city || '').trim()
+  if (fromReq) return fromReq
+  const plan = rec.versions?.find((v) => v.plan?.city)?.plan
+  return (plan?.city || '').trim()
+}
+
+/** 城市下拉选项（来自当前记录中出现的城市，按拼音排序） */
+const cityOptions = computed(() => {
+  const set = new Set<string>()
+  for (const rec of [...records.value, ...sessionRecords.value]) {
+    const c = recordCity(rec)
+    if (c) set.add(c)
+  }
+  return [...set].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+})
+
+/** 出行开始日期（用于排序）：原始请求优先，其次最早一版行程 */
+const recordStartDate = (rec: TripHistoryRecord): string => {
+  const reqDate = rec.request?.start_date || ''
+  if (reqDate) return reqDate
+  const sorted = [...(rec.versions || [])].sort((a, b) => a.no - b.no)
+  const plan = sorted[0]?.plan
+  return plan?.start_date || plan?.days?.[0]?.date || ''
+}
+
+/** 行程天数（用于排序）：最新一版行程天数 */
+const recordDaysCount = (rec: TripHistoryRecord): number => {
+  const latest = [...(rec.versions || [])].sort((a, b) => b.no - a.no)[0]
+  return latest?.plan?.days?.length || rec.request?.travel_days || 0
+}
+
+/** 关键词 + 城市过滤：匹配标题、城市、偏好、景点名、每日描述、修订要求与总体建议 */
+const matchesFilter = (rec: TripHistoryRecord): boolean => {
+  if (cityFilter.value !== 'all' && recordCity(rec) !== cityFilter.value) return false
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return true
+  const hay: string[] = [rec.title || '', recordCity(rec)]
+  if (rec.request?.preferences?.length) hay.push(...rec.request.preferences)
+  for (const v of rec.versions || []) {
+    if (v.feedback) hay.push(v.feedback)
+    if (v.plan?.overall_suggestions) hay.push(v.plan.overall_suggestions)
+    for (const day of v.plan?.days || []) {
+      if (day.description) hay.push(day.description)
+      for (const a of day.attractions || []) {
+        if (a.name) hay.push(a.name)
+      }
+    }
+  }
+  return hay.join(' ').toLowerCase().includes(kw)
+}
+
+const sortRecords = (list: TripHistoryRecord[]): TripHistoryRecord[] => {
+  const arr = [...list]
+  if (sortBy.value === 'startDate') {
+    arr.sort((a, b) => recordStartDate(b).localeCompare(recordStartDate(a)))
+  } else if (sortBy.value === 'days') {
+    arr.sort((a, b) => recordDaysCount(b) - recordDaysCount(a))
+  } else {
+    arr.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+  }
+  return arr
+}
+
+const filteredRecords = computed(() => sortRecords(records.value.filter(matchesFilter)))
+const filteredSessionRecords = computed(() => sortRecords(sessionRecords.value.filter(matchesFilter)))
+const filtering = computed(() => keyword.value.trim() !== '' || cityFilter.value !== 'all')
+const totalCount = computed(() => records.value.length + sessionRecords.value.length)
+const matchedCount = computed(() => filteredRecords.value.length + filteredSessionRecords.value.length)
+
+const resetFilters = () => {
+  keyword.value = ''
+  cityFilter.value = 'all'
+}
 
 const load = async () => {
   loading.value = true
@@ -612,6 +725,52 @@ const formatTime = (iso?: string) => {
 
 .file-input {
   display: none;
+}
+
+/* ============ 搜索 / 筛选 / 排序 ============ */
+.history-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.toolbar-search {
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+.history-toolbar :deep(.ant-input-affix-wrapper) {
+  border-radius: 12px;
+  background: var(--card);
+  height: 36px;
+}
+
+.toolbar-select {
+  width: 152px;
+  flex: none;
+}
+
+.history-toolbar .toolbar-select :deep(.ant-select-selector) {
+  border-radius: 12px !important;
+  background: var(--card) !important;
+  height: 36px !important;
+  padding-top: 2px;
+}
+
+.toolbar-count {
+  font-size: 12px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-reset {
+  color: var(--accent-text, #2f8f6b);
+  cursor: pointer;
+  font-weight: 600;
 }
 
 /* ============ 统计卡片 ============ */
@@ -1085,6 +1244,24 @@ const formatTime = (iso?: string) => {
     height: 34px;
     padding: 4px 12px;
     font-size: 12.5px;
+  }
+
+  .history-toolbar {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .toolbar-search {
+    flex: 1 1 100%;
+  }
+
+  .toolbar-select {
+    flex: 1 1 calc(50% - 4px);
+    width: auto;
+  }
+
+  .toolbar-count {
+    width: 100%;
   }
 
   .stats-grid {

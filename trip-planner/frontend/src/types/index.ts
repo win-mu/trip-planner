@@ -45,6 +45,12 @@ export interface Budget {
   total_meals: number
   total_transportation: number
   total: number
+  /** 人均费用 */
+  per_person_cost?: number
+  /** 按计价口径展示的费用（总价或人均） */
+  display_cost?: number
+  /** 价格展示口径：总价 / 人均 */
+  price_type?: string
 }
 
 export interface DayPlan {
@@ -88,6 +94,18 @@ export interface TripFormData {
   preferences: string[]
   free_text_input: string
   people_count?: number
+  /** 出发地（影响往返交通与预算估算） */
+  origin?: string
+  /** 预算档位：经济 / 舒适 / 豪华 */
+  budget_level?: string
+  /** 餐饮偏好 */
+  food_preference?: string
+  /** 是否把住宿费计入预算 */
+  include_hotel?: boolean
+  /** 是否把门票计入预算 */
+  include_ticket?: boolean
+  /** 计价口径：总价 / 人均 */
+  price_type?: string
   /** 对上一版行程的不满意点（生成第2~5版时携带） */
   feedback?: string
 }

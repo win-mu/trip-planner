@@ -155,6 +155,9 @@ class Budget(BaseModel):
     total_meals: int = Field(default=0, description="餐饮总费用")
     total_transportation: int = Field(default=0, description="交通总费用")
     total: int = Field(default=0, description="总费用")
+    per_person_cost: int = Field(default=0, description="人均费用")
+    display_cost: int = Field(default=0, description="按计价口径展示的费用（总价或人均）")
+    price_type: str = Field(default="总价", description="价格展示口径：总价 / 人均")
     ticket_details: Optional[List[Dict[str, Any]]] = Field(default=None, description="各景点门票明细（名称、单价、收费类型），与景点标签同源")
 
 
@@ -195,10 +198,11 @@ class POISearchResponse(BaseModel):
 
 class RouteInfo(BaseModel):
     """路线信息"""
-    distance: float = Field(..., description="距离(米)")
-    duration: int = Field(..., description="时间(秒)")
-    route_type: str = Field(..., description="路线类型")
-    description: str = Field(..., description="路线描述")
+    distance: float = Field(default=0, description="距离(米)")
+    duration: int = Field(default=0, description="时间(秒)")
+    route_type: str = Field(default="walking", description="路线类型: walking/driving/transit")
+    description: str = Field(default="", description="路线描述，如「步行约 12 分钟 · 850m」")
+    polyline: Optional[List[List[float]]] = Field(default=None, description="真实路线折线坐标 [[lng, lat], ...]，用于地图绘制")
 
 
 class RouteResponse(BaseModel):

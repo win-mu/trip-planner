@@ -1,9 +1,44 @@
 """高德地图服务封装 - 直接调用REST API"""
 
+import re
 from typing import List, Dict, Any, Optional
 import httpx
 from ..config import get_settings
 from ..models.schemas import Location, POIInfo, WeatherInfo
+
+_COORD_RE = re.compile(r"^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$")
+_ROUTE_TYPE_NAMES = {"walking": "步行", "driving": "驾车", "transit": "公交/地铁"}
+
+
+def _parse_polyline(text: str) -> List[List[float]]:
+    """解析高德 polyline 字符串 'lng,lat;lng,lat' → [[lng, lat], ...]"""
+    points: List[List[float]] = []
+    for seg in str(text or "").split(";"):
+        seg = seg.strip()
+        if not seg or "," not in seg:
+            continue
+        try:
+            lng_s, lat_s = seg.replace(" ", "").split(",")[:2]
+            points.append([round(float(lng_s), 6), round(float(lat_s), 6)])
+        except (TypeError, ValueError):
+            continue
+    return points
+
+
+def _format_duration(seconds: int) -> str:
+    minutes = int(round(max(0, seconds) / 60))
+    if minutes < 1:
+        return "不到1分钟"
+    if minutes < 60:
+        return f"{minutes}分钟"
+    hours, rem = divmod(minutes, 60)
+    return f"{hours}小时{rem}分钟" if rem else f"{hours}小时"
+
+
+def _format_distance(meters: float) -> str:
+    if meters < 1000:
+        return f"{int(round(meters))}m"
+    return f"{meters / 1000:.1f}km"
 
 
 class AmapService:
@@ -102,6 +137,64 @@ class AmapService:
             print(f"[ERROR] 天气查询失败: {e}")
             return []
 
+    def _resolve_point(self, address: str, city: Optional[str] = None) -> Optional[str]:
+        """地址/坐标 → 'lng,lat'；本身已是坐标则直接返回（避免多余地理编码）"""
+        text = (address or "").strip()
+        if not text:
+            return None
+        if _COORD_RE.match(text):
+            lng_s, lat_s = text.replace(" ", "").split(",")[:2]
+            return f"{float(lng_s)},{float(lat_s)}"
+        loc = self.geocode(text, city)
+        if not loc:
+            return None
+        return f"{loc.longitude},{loc.latitude}"
+
+    def _query_route(self, origin: str, destination: str, route_type: str,
+                     city: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """调用一次高德路线接口，解析出 {distance, duration, polyline}；无方案返回 None"""
+        if route_type == "walking":
+            path = "/v3/direction/walking"
+        elif route_type == "driving":
+            path = "/v3/direction/driving"
+        else:
+            path = "/v3/direction/transit/integrated"
+
+        params: Dict[str, Any] = {"origin": origin, "destination": destination}
+        if route_type == "transit" and city:
+            params["city"] = city
+
+        data = self._request(path, params)
+        if data.get("status") != "1":
+            return None
+        route = data.get("route") or {}
+
+        polyline: List[List[float]] = []
+        if route_type == "transit":
+            transits = route.get("transits") or []
+            if not transits:
+                return None
+            t = transits[0]
+            for seg in t.get("segments") or []:
+                walking = seg.get("walking") or {}
+                for step in walking.get("steps") or []:
+                    polyline.extend(_parse_polyline(step.get("polyline") or ""))
+                for busline in ((seg.get("bus") or {}).get("buslines") or [])[:1]:
+                    polyline.extend(_parse_polyline(busline.get("polyline") or ""))
+            dist = float(t.get("distance") or 0)
+            dur = int(float(t.get("duration") or 0))
+        else:
+            paths = route.get("paths") or []
+            if not paths:
+                return None
+            p = paths[0]
+            for step in p.get("steps") or []:
+                polyline.extend(_parse_polyline(step.get("polyline") or ""))
+            dist = float(p.get("distance") or 0)
+            dur = int(float(p.get("duration") or 0))
+
+        return {"distance": dist, "duration": dur, "polyline": polyline}
+
     def plan_route(
         self,
         origin_address: str,
@@ -110,35 +203,37 @@ class AmapService:
         destination_city: Optional[str] = None,
         route_type: str = "walking"
     ) -> Dict[str, Any]:
-        """规划路线"""
-        try:
-            # 先地理编码获取坐标
-            origin_loc = self.geocode(origin_address, origin_city)
-            dest_loc = self.geocode(destination_address, destination_city)
+        """规划路线：返回 {distance, duration, route_type, description, polyline}，失败返回 {}
 
-            if not origin_loc or not dest_loc:
+        origin_address / destination_address 支持地址文本或 "lng,lat" 坐标串。
+        """
+        try:
+            origin = self._resolve_point(origin_address, origin_city)
+            destination = self._resolve_point(destination_address, destination_city)
+            if not origin or not destination:
                 return {}
 
-            origin = f"{origin_loc.longitude},{origin_loc.latitude}"
-            destination = f"{dest_loc.longitude},{dest_loc.latitude}"
+            rtype = route_type if route_type in ("walking", "driving", "transit") else "walking"
+            city = origin_city or destination_city
+            result = self._query_route(origin, destination, rtype, city)
+            if not result and rtype == "transit":
+                # 公交无方案（线路覆盖不足/距离太短）时降级为步行
+                rtype = "walking"
+                result = self._query_route(origin, destination, rtype, city)
+            if not result:
+                return {}
 
-            path_map = {
-                "walking": "/v3/direction/walking",
-                "driving": "/v3/direction/driving",
-                "transit": "/v3/direction/transit/integrated"
+            distance = float(result["distance"])
+            duration = int(result["duration"])
+            name = _ROUTE_TYPE_NAMES.get(rtype, rtype)
+            description = f"{name}约{_format_duration(duration)} · {_format_distance(distance)}"
+            return {
+                "distance": distance,
+                "duration": duration,
+                "route_type": rtype,
+                "description": description,
+                "polyline": result["polyline"],
             }
-            path = path_map.get(route_type, "/v3/direction/walking")
-
-            params = {"origin": origin, "destination": destination}
-            if route_type == "transit":
-                if origin_city:
-                    params["city"] = origin_city
-
-            data = self._request(path, params)
-
-            if data.get("status") == "1":
-                return data.get("route", {})
-            return {}
         except Exception as e:
             print(f"[ERROR] 路线规划失败: {e}")
             return {}

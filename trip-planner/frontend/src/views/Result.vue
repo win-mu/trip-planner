@@ -241,6 +241,14 @@
                 </template>
               </a-list>
 
+              <!-- 当日路线（高德真实路线规划） -->
+              <div v-if="dayLegs(day.day_index).length" class="day-route-line">
+                <span class="day-route-title">🚏 当日路线</span>
+                <span v-for="(leg, i) in dayLegs(day.day_index)" :key="leg.key" class="day-route-leg">
+                  {{ i + 1 }} → {{ i + 2 }} {{ leg.description }}
+                </span>
+              </div>
+
               <!-- 酒店推荐 -->
               <a-divider v-if="day.hotel" orientation="left">🏨 住宿推荐</a-divider>
               <a-card v-if="day.hotel" size="small" class="hotel-card">
@@ -301,13 +309,32 @@
                 <span class="total-label">预估总费用</span>
                 <span class="total-value">¥{{ tripPlan.budget.total }}</span>
               </div>
+              <div v-if="tripPlan.budget.per_person_cost || tripPlan.budget.price_type" class="budget-foot">
+                <span v-if="tripPlan.budget.per_person_cost" class="budget-per-person">
+                  👤 人均约 <b>¥{{ tripPlan.budget.per_person_cost }}</b>
+                </span>
+                <span v-if="tripPlan.budget.price_type" class="budget-price-type">
+                  💱 {{ tripPlan.budget.price_type }}计价
+                </span>
+              </div>
             </a-card>
             </div>
 
           <!-- 右侧:地图 -->
           <div class="right-map">
             <a-card id="map" title="📍 景点地图" :bordered="false" class="map-card">
-              <div id="amap-container" style="width: 100%; height: 100%"></div>
+              <div class="map-wrap">
+                <div id="amap-container" style="width: 100%; height: 100%"></div>
+                <div v-if="routesLoading || routeSummaryLines.length" class="map-route-panel">
+                  <div class="map-route-title">
+                    🚏 当日路线{{ routesLoading ? '（规划中…）' : '' }}
+                  </div>
+                  <div v-for="line in routeSummaryLines" :key="line.dayIndex" class="map-route-line">
+                    <span class="map-route-day">第{{ line.dayIndex + 1 }}天</span>
+                    <span>{{ line.description }}</span>
+                  </div>
+                </div>
+              </div>
             </a-card>
           </div>
         </div>
@@ -430,7 +457,7 @@ import AMapLoader from '@amap/amap-jsapi-loader'
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import type { TripPlan, TripFormData, Attraction } from '@/types'
-import { generateTripPlan } from '@/services/api'
+import { generateTripPlan, planRoute, type RoutePlan } from '@/services/api'
 import { getTicketStatus, reconcileTicketInfo } from '@/utils/ticket'
 import { saveFile, saveFiles } from '@/utils/download'
 import {
@@ -452,6 +479,64 @@ const activePage = ref<ResultPage>('itinerary') // 分页：行程 / 预算·地
 const activeDays = ref<number[]>([0]) // 默认展开第一天
 let map: any = null
 const isMobile = ref(false)
+
+// ============ 真实路线（高德路线规划） ============
+type DayRouteSummary = {
+  distance: number
+  duration: number
+  legs: number
+  routeType: string
+  description: string
+}
+type LegRoute = {
+  distance: number
+  duration: number
+  routeType: string
+  description: string
+}
+const dayRouteSummaries = ref<Record<number, DayRouteSummary>>({})
+const legRoutes = ref<Record<string, LegRoute>>({})
+const routesLoading = ref(false)
+let routeDrawToken = 0
+const routeCache = new Map<string, RoutePlan>()
+const ROUTE_TYPE_LABEL: Record<string, string> = {
+  walking: '步行',
+  driving: '驾车',
+  transit: '公交/地铁'
+}
+
+/** 当天路线类型：按行程交通方式映射（步行 / 自驾 / 公共交通） */
+const routeTypeForDay = (dayIndex: number): string => {
+  const t = (tripPlan.value?.days?.[dayIndex]?.transportation
+    || tripRequest.value?.transportation
+    || '').toString()
+  if (t.includes('步行')) return 'walking'
+  if (t.includes('自驾') || t.includes('驾车')) return 'driving'
+  return 'transit'
+}
+
+/** 某天各路段（景点 i → i+1）的路线描述，按顺序返回 */
+const dayLegs = (dayIndex: number): { key: string; description: string }[] => {
+  const legs: { seq: number; key: string; description: string }[] = []
+  Object.keys(legRoutes.value).forEach((key) => {
+    const [d, i] = key.split(':').map(Number)
+    if (d === dayIndex) {
+      legs.push({ seq: i, key, description: legRoutes.value[key].description })
+    }
+  })
+  return legs.sort((a, b) => a.seq - b.seq)
+}
+
+/** 地图上叠加的当日路线摘要行 */
+const routeSummaryLines = computed(() =>
+  Object.keys(dayRouteSummaries.value)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((dayIndex) => ({
+      dayIndex,
+      description: dayRouteSummaries.value[dayIndex].description
+    }))
+)
 
 const updateViewport = () => {
   isMobile.value = window.innerWidth <= 768
@@ -715,6 +800,10 @@ const switchPage = async (page: ResultPage) => {
 
 // 数据变化后刷新地图：只有当前处于「预算·地图·天气」分页时才立即重建
 const refreshMap = async () => {
+  routeDrawToken++
+  dayRouteSummaries.value = {}
+  legRoutes.value = {}
+  routesLoading.value = false
   if (map) {
     map.destroy()
     map = null
@@ -1183,39 +1272,117 @@ const addAttractionMarkers = (AMap: any) => {
   drawRoutes(AMap, allAttractions)
 }
 
-// 绘制路线
-const drawRoutes = (AMap: any, attractions: any[]) => {
-  if (attractions.length < 2) return
+// 绘制路线：按天逐段调用高德真实路线（失败回退直线），并汇总每段距离/耗时
+const drawRoutes = async (AMap: any, attractions: any[]) => {
+  const token = ++routeDrawToken
+  dayRouteSummaries.value = {}
+  legRoutes.value = {}
+  if (attractions.length < 2 || !map) return
 
-  // 按天分组绘制路线
-  const dayGroups: any = {}
-  attractions.forEach(attr => {
-    if (!dayGroups[attr.dayIndex]) {
-      dayGroups[attr.dayIndex] = []
-    }
+  // 按天分组
+  const dayGroups: Record<number, any[]> = {}
+  attractions.forEach((attr) => {
+    if (!dayGroups[attr.dayIndex]) dayGroups[attr.dayIndex] = []
     dayGroups[attr.dayIndex].push(attr)
   })
 
-  // 为每天的景点绘制路线
-  Object.values(dayGroups).forEach((dayAttractions: any) => {
-    if (dayAttractions.length < 2) return
+  const city = tripPlan.value?.city || ''
+  routesLoading.value = true
 
-    const path = dayAttractions.map((attr: any) => [
-      attr.location.longitude,
-      attr.location.latitude
-    ])
+  try {
+    for (const dayIndex of Object.keys(dayGroups).map(Number).sort((a, b) => a - b)) {
+      if (token !== routeDrawToken || !map) return
+      const spots = dayGroups[dayIndex].slice().sort((a, b) => a.attrIndex - b.attrIndex)
+      if (spots.length < 2) continue
 
-    const polyline = new AMap.Polyline({
-      path: path,
-      strokeColor: '#1890ff',
-      strokeWeight: 4,
-      strokeOpacity: 0.8,
-      strokeStyle: 'solid',
-      showDir: true // 显示方向箭头
-    })
+      const rtype = routeTypeForDay(dayIndex)
+      const legs: LegRoute[] = []
 
-    map.add(polyline)
-  })
+      for (let i = 0; i < spots.length - 1; i++) {
+        if (token !== routeDrawToken || !map) return
+        const from = spots[i]
+        const to = spots[i + 1]
+        const origin = `${from.location.longitude},${from.location.latitude}`
+        const dest = `${to.location.longitude},${to.location.latitude}`
+        const cacheKey = `${rtype}|${origin}|${dest}`
+
+        let route: RoutePlan | null = routeCache.get(cacheKey) || null
+        if (!routeCache.has(cacheKey)) {
+          route = await planRoute({
+            origin_address: origin,
+            destination_address: dest,
+            origin_city: city,
+            destination_city: city,
+            route_type: rtype
+          })
+          if (route) routeCache.set(cacheKey, route)
+        }
+        if (token !== routeDrawToken || !map) return
+
+        const path: number[][] = route?.polyline?.length
+          ? route.polyline
+          : [
+              [from.location.longitude, from.location.latitude],
+              [to.location.longitude, to.location.latitude]
+            ]
+
+        const polyline = new AMap.Polyline({
+          path,
+          strokeColor: route ? '#3bb2a0' : '#1890ff',
+          strokeWeight: 4,
+          strokeOpacity: 0.85,
+          strokeStyle: route ? 'solid' : 'dashed',
+          showDir: true // 显示方向箭头
+        })
+        map.add(polyline)
+
+        const leg: LegRoute = route
+          ? {
+              distance: route.distance,
+              duration: route.duration,
+              routeType: route.route_type || rtype,
+              description: route.description
+            }
+          : {
+              distance: 0,
+              duration: 0,
+              routeType: rtype,
+              description: '直线示意（未取到路线）'
+            }
+        legs.push(leg)
+        legRoutes.value = { ...legRoutes.value, [`${dayIndex}:${i}`]: leg }
+      }
+
+      if (legs.length) {
+        const distance = legs.reduce((s, l) => s + l.distance, 0)
+        const duration = legs.reduce((s, l) => s + l.duration, 0)
+        const rt = legs[0].routeType
+        let summary: string
+        if (!distance && !duration) {
+          summary = `${legs.length} 段 · 未取到路线（直线示意）`
+        } else {
+          const label = ROUTE_TYPE_LABEL[rt] || '路线'
+          const distText = distance < 1000
+            ? `${Math.round(distance)}m`
+            : `${(distance / 1000).toFixed(1)}km`
+          const minutes = Math.max(1, Math.round(duration / 60))
+          summary = `${legs.length} 段 · 约 ${distText} · ${label}约 ${minutes} 分钟`
+        }
+        dayRouteSummaries.value = {
+          ...dayRouteSummaries.value,
+          [dayIndex]: {
+            distance,
+            duration,
+            legs: legs.length,
+            routeType: rt,
+            description: summary
+          }
+        }
+      }
+    }
+  } finally {
+    if (token === routeDrawToken) routesLoading.value = false
+  }
 }
 </script>
 
@@ -1641,6 +1808,94 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 .map-card :deep(.ant-card-body) {
   height: calc(100% - 57px);
   padding: 0;
+}
+
+/* 预算人均 / 计价口径 */
+.budget-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-2, #666);
+}
+
+.budget-per-person b {
+  color: var(--accent-text, #2f8f6b);
+  font-size: 14px;
+}
+
+.budget-price-type {
+  color: var(--muted, #888);
+}
+
+/* 地图容器 + 当日路线浮层 */
+.map-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.map-route-panel {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 20;
+  max-width: min(72%, 360px);
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.93);
+  border: 1px solid rgba(134, 211, 160, 0.6);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(31, 42, 36, 0.14);
+  backdrop-filter: blur(6px);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #2c3e35;
+  pointer-events: none;
+}
+
+.map-route-title {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.map-route-line {
+  display: flex;
+  gap: 6px;
+}
+
+.map-route-day {
+  flex: none;
+  color: #2f8f6b;
+  font-weight: 600;
+}
+
+/* 每日行程中的路段信息 */
+.day-route-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 10px 0 4px;
+  padding: 8px 12px;
+  background: #f3fbf6;
+  border: 1px dashed rgba(134, 211, 160, 0.6);
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: #3a5a4a;
+  line-height: 1.5;
+}
+
+.day-route-title {
+  font-weight: 700;
+  color: #2f8f6b;
+}
+
+.day-route-leg {
+  white-space: nowrap;
 }
 
 /* 每日行程卡片 */

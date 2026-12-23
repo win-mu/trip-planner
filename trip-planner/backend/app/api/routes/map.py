@@ -127,13 +127,18 @@ async def plan_route(request: RouteRequest, auth: dict = Depends(current_auth)):
             destination_city=request.destination_city,
             route_type=request.route_type
         )
-        
+
+        if not route_info:
+            raise HTTPException(status_code=404, detail="未找到可用路线")
+
         return RouteResponse(
             success=True,
             message="路线规划成功",
             data=route_info
         )
-        
+
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[ERROR] 路线规划失败: {str(e)}")
         raise HTTPException(
