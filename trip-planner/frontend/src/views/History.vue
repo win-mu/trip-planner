@@ -417,20 +417,20 @@ const openRecord = (rec: TripHistoryRecord, versionNo?: number) => {
 
 // ============ 导出 ============
 
-const exportOne = (rec: TripHistoryRecord) => {
-  downloadHistoryFile([rec], `${rec.title.replace(/[\\/:*?"<>|\s·]+/g, '_')}.triphist.json`)
-  message.success('已导出该行程的历史文件')
+const exportOne = async (rec: TripHistoryRecord) => {
+  await downloadHistoryFile([rec], `${rec.title.replace(/[\\/:*?"<>|\s·]+/g, '_')}.triphist.json`)
+  message.success('已导出该行程的历史文件（手机可在分享面板中保存）')
 }
 
-const exportAll = () => {
+const exportAll = async () => {
   // 导出全部：已保存 + 本次登录临时记录（同 id 只保留一份）
   const map = new Map<string, TripHistoryRecord>()
   for (const r of records.value) map.set(r.id, r)
   for (const r of sessionRecords.value) map.set(r.id, r)
   const all = [...map.values()]
   if (!all.length) return
-  downloadHistoryFile(all)
-  message.success(`已导出全部 ${all.length} 条行程历史`)
+  await downloadHistoryFile(all)
+  message.success(`已导出全部 ${all.length} 条行程历史（手机可在分享面板中保存）`)
 }
 
 // ============ 删除 / 清空 ============

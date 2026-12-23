@@ -432,11 +432,12 @@ import jsPDF from 'jspdf'
 import type { TripPlan, TripFormData, Attraction } from '@/types'
 import { generateTripPlan } from '@/services/api'
 import { getTicketStatus, reconcileTicketInfo } from '@/utils/ticket'
+import { saveFile, saveFiles } from '@/utils/download'
 import {
   generateTripId,
   saveTripHistory,
   saveSessionHistory,
-  downloadHistoryFile,
+  buildHistoryFile,
   buildTripTitle,
   type TripHistoryRecord
 } from '@/services/history'
@@ -535,14 +536,33 @@ const confirmDownloadAndSave = async () => {
   try {
     // 1) 保存到本设备历史（IndexedDB）
     await saveTripHistory(record)
-    // 2) 下载 .triphist.json 历史存档（含全部版本）
-    downloadHistoryFile([record], `${safeFileName(record.title)}.triphist.json`)
-    // 3) 下载行程单：图片 + PDF
-    await exportAsImage()
-    await exportAsPDF()
+    // 2) 一次性准备好三个文件（存档 JSON + 行程图片 + PDF），手机只弹一次分享面板
+    message.loading({ content: '正在准备行程文件...', key: 'export', duration: 0 })
+    const canvas = await renderExportCanvas()
+    const pngBlob = await canvasToPngBlob(canvas)
+    const pdfBlob = canvasToPdfBlob(canvas)
+    const jsonBlob = new Blob([JSON.stringify(buildHistoryFile([record]), null, 2)], {
+      type: 'application/json;charset=utf-8'
+    })
+    const ts = new Date().getTime()
+    const city = tripPlan.value?.city || '行程'
+    const saved = await saveFiles(
+      [
+        { blob: jsonBlob, filename: `${safeFileName(record.title)}.triphist.json` },
+        { blob: pngBlob, filename: `旅行计划_${city}_${ts}.png` },
+        { blob: pdfBlob, filename: `旅行计划_${city}_${ts}.pdf` }
+      ],
+      record.title || '行程单'
+    )
     confirmState.value = 'saved'
     confirmVisible.value = false
-    message.success('已下载历史存档与行程单，并保存到「我的行程」')
+    message.success({
+      content:
+        saved === 'shared'
+          ? '请在分享面板中选择保存位置；已保存到「我的行程」'
+          : '已下载历史存档与行程单，并保存到「我的行程」',
+      key: 'export'
+    })
     // 确认完成后跳转到「我的行程」页面
     router.push('/history')
   } catch (e: any) {
@@ -870,145 +890,178 @@ const handleImageError = (event: Event) => {
 
 
 
+// ===== 导出共享：把行程内容渲染成一张大图 Canvas（图片/PDF 共用） =====
+const renderExportCanvas = async (): Promise<HTMLCanvasElement> => {
+  const element = document.querySelector('.main-content') as HTMLElement
+  if (!element) {
+    throw new Error('未找到内容元素')
+  }
+
+  // 分页模式下：导出前确保地图已初始化
+  await ensureMapForExport()
+
+  // 创建一个独立的容器
+  const exportContainer = document.createElement('div')
+  exportContainer.style.width = element.offsetWidth + 'px'
+  exportContainer.style.backgroundColor = '#f5f7fa'
+  exportContainer.style.padding = '20px'
+
+  // 复制所有内容
+  exportContainer.innerHTML = element.innerHTML
+
+  // 分页中被隐藏的面板在导出时全部展开
+  exportContainer.querySelectorAll('.page-pane').forEach((pane) => {
+    (pane as HTMLElement).style.display = 'block'
+  })
+
+  // 处理地图截图
+  const mapContainer = document.getElementById('amap-container')
+  if (mapContainer && map) {
+    const mapCanvas = mapContainer.querySelector('canvas')
+    if (mapCanvas) {
+      const mapSnapshot = mapCanvas.toDataURL('image/png')
+      const exportMapContainer = exportContainer.querySelector('#amap-container')
+      if (exportMapContainer) {
+        exportMapContainer.innerHTML = `<img src="${mapSnapshot}" style="width:100%;height:100%;object-fit:cover;" />`
+      }
+    }
+  }
+
+  // 移除所有ant-card类,替换为纯div
+  const cards = exportContainer.querySelectorAll('.ant-card')
+  cards.forEach((card) => {
+    const cardEl = card as HTMLElement
+    try {
+      cardEl.className = '' // 移除所有类
+      cardEl.style.setProperty('background-color', '#ffffff')
+      cardEl.style.setProperty('border-radius', '12px')
+      cardEl.style.setProperty('box-shadow', '0 4px 12px rgba(0, 0, 0, 0.1)')
+      cardEl.style.setProperty('margin-bottom', '20px')
+      cardEl.style.setProperty('overflow', 'hidden')
+    } catch (err) {
+      console.error('设置卡片样式失败:', err)
+    }
+  })
+
+  // 处理卡片头部
+  const cardHeads = exportContainer.querySelectorAll('.ant-card-head')
+  cardHeads.forEach((head) => {
+    const headEl = head as HTMLElement
+    try {
+      headEl.style.setProperty('background-color', '#667eea')
+      headEl.style.setProperty('color', '#ffffff')
+      headEl.style.setProperty('padding', '16px 24px')
+      headEl.style.setProperty('font-size', '18px')
+      headEl.style.setProperty('font-weight', '600')
+    } catch (err) {
+      console.error('设置卡片头部样式失败:', err)
+    }
+  })
+
+  // 处理卡片内容
+  const cardBodies = exportContainer.querySelectorAll('.ant-card-body')
+  cardBodies.forEach((body) => {
+    const bodyEl = body as HTMLElement
+    bodyEl.style.setProperty('background-color', '#ffffff')
+    bodyEl.style.setProperty('padding', '24px')
+  })
+
+  // 处理酒店卡片头部
+  const hotelCards = exportContainer.querySelectorAll('.hotel-card')
+  hotelCards.forEach((card) => {
+    const head = card.querySelector('.ant-card-head') as HTMLElement
+    if (head) {
+      head.style.setProperty('background-color', '#1976d2')
+    }
+    ;(card as HTMLElement).style.setProperty('background-color', '#e3f2fd')
+  })
+
+  // 处理天气卡片
+  const weatherCards = exportContainer.querySelectorAll('.weather-card')
+  weatherCards.forEach((card) => {
+    ;(card as HTMLElement).style.setProperty('background-color', '#e0f7fa')
+  })
+
+  // 处理预算总计
+  const budgetTotal = exportContainer.querySelector('.budget-total')
+  if (budgetTotal) {
+    const el = budgetTotal as HTMLElement
+    el.style.setProperty('background-color', '#667eea')
+    el.style.setProperty('color', '#ffffff')
+    el.style.setProperty('padding', '20px')
+    el.style.setProperty('border-radius', '12px')
+    el.style.setProperty('margin-bottom', '20px')
+  }
+
+  // 处理预算项
+  const budgetItems = exportContainer.querySelectorAll('.budget-item')
+  budgetItems.forEach((item) => {
+    const el = item as HTMLElement
+    el.style.setProperty('background-color', '#f5f7fa')
+    el.style.setProperty('padding', '16px')
+    el.style.setProperty('border-radius', '8px')
+    el.style.setProperty('margin-bottom', '12px')
+  })
+
+  // 添加到body(隐藏)
+  exportContainer.style.position = 'absolute'
+  exportContainer.style.left = '-9999px'
+  document.body.appendChild(exportContainer)
+
+  const canvas = await html2canvas(exportContainer, {
+    backgroundColor: '#f5f7fa',
+    scale: 2,
+    logging: false,
+    useCORS: true,
+    allowTaint: true
+  })
+
+  // 移除容器
+  document.body.removeChild(exportContainer)
+  return canvas
+}
+
+const canvasToPngBlob = (canvas: HTMLCanvasElement): Promise<Blob> =>
+  new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('图片生成失败'))), 'image/png')
+  })
+
+const canvasToPdfBlob = (canvas: HTMLCanvasElement): Blob => {
+  const imgData = canvas.toDataURL('image/png')
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  })
+
+  const imgWidth = 210 // A4宽度(mm)
+  const imgHeight = (canvas.height * imgWidth) / canvas.width
+
+  // 如果内容高度超过一页,分页处理
+  let heightLeft = imgHeight
+  let position = 0
+
+  pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight)
+  heightLeft -= 297 // A4高度
+
+  while (heightLeft > 0) {
+    position = heightLeft - imgHeight
+    pdf.addPage()
+    pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight)
+    heightLeft -= 297
+  }
+
+  return pdf.output('blob') as Blob
+}
+
 // 导出为图片
 const exportAsImage = async () => {
   try {
     message.loading({ content: '正在生成图片...', key: 'export', duration: 0 })
-
-    const element = document.querySelector('.main-content') as HTMLElement
-    if (!element) {
-      throw new Error('未找到内容元素')
-    }
-
-    // 分页模式下：导出前确保地图已初始化
-    await ensureMapForExport()
-
-    // 创建一个独立的容器
-    const exportContainer = document.createElement('div')
-    exportContainer.style.width = element.offsetWidth + 'px'
-    exportContainer.style.backgroundColor = '#f5f7fa'
-    exportContainer.style.padding = '20px'
-
-    // 复制所有内容
-    exportContainer.innerHTML = element.innerHTML
-
-    // 分页中被隐藏的面板在导出时全部展开
-    exportContainer.querySelectorAll('.page-pane').forEach((pane) => {
-      (pane as HTMLElement).style.display = 'block'
-    })
-
-    // 处理地图截图
-    const mapContainer = document.getElementById('amap-container')
-    if (mapContainer && map) {
-      const mapCanvas = mapContainer.querySelector('canvas')
-      if (mapCanvas) {
-        const mapSnapshot = mapCanvas.toDataURL('image/png')
-        const exportMapContainer = exportContainer.querySelector('#amap-container')
-        if (exportMapContainer) {
-          exportMapContainer.innerHTML = `<img src="${mapSnapshot}" style="width:100%;height:100%;object-fit:cover;" />`
-        }
-      }
-    }
-
-    // 移除所有ant-card类,替换为纯div
-    const cards = exportContainer.querySelectorAll('.ant-card')
-    cards.forEach((card) => {
-      const cardEl = card as HTMLElement
-      try {
-        cardEl.className = '' // 移除所有类
-        cardEl.style.setProperty('background-color', '#ffffff')
-        cardEl.style.setProperty('border-radius', '12px')
-        cardEl.style.setProperty('box-shadow', '0 4px 12px rgba(0, 0, 0, 0.1)')
-        cardEl.style.setProperty('margin-bottom', '20px')
-        cardEl.style.setProperty('overflow', 'hidden')
-      } catch (err) {
-        console.error('设置卡片样式失败:', err)
-      }
-    })
-
-    // 处理卡片头部
-    const cardHeads = exportContainer.querySelectorAll('.ant-card-head')
-    cardHeads.forEach((head) => {
-      const headEl = head as HTMLElement
-      try {
-        headEl.style.setProperty('background-color', '#667eea')
-        headEl.style.setProperty('color', '#ffffff')
-        headEl.style.setProperty('padding', '16px 24px')
-        headEl.style.setProperty('font-size', '18px')
-        headEl.style.setProperty('font-weight', '600')
-      } catch (err) {
-        console.error('设置卡片头部样式失败:', err)
-      }
-    })
-
-    // 处理卡片内容
-    const cardBodies = exportContainer.querySelectorAll('.ant-card-body')
-    cardBodies.forEach((body) => {
-      const bodyEl = body as HTMLElement
-      bodyEl.style.setProperty('background-color', '#ffffff')
-      bodyEl.style.setProperty('padding', '24px')
-    })
-
-    // 处理酒店卡片头部
-    const hotelCards = exportContainer.querySelectorAll('.hotel-card')
-    hotelCards.forEach((card) => {
-      const head = card.querySelector('.ant-card-head') as HTMLElement
-      if (head) {
-        head.style.setProperty('background-color', '#1976d2')
-      }
-      (card as HTMLElement).style.setProperty('background-color', '#e3f2fd')
-    })
-
-    // 处理天气卡片
-    const weatherCards = exportContainer.querySelectorAll('.weather-card')
-    weatherCards.forEach((card) => {
-      (card as HTMLElement).style.setProperty('background-color', '#e0f7fa')
-    })
-
-    // 处理预算总计
-    const budgetTotal = exportContainer.querySelector('.budget-total')
-    if (budgetTotal) {
-      const el = budgetTotal as HTMLElement
-      el.style.setProperty('background-color', '#667eea')
-      el.style.setProperty('color', '#ffffff')
-      el.style.setProperty('padding', '20px')
-      el.style.setProperty('border-radius', '12px')
-      el.style.setProperty('margin-bottom', '20px')
-    }
-
-    // 处理预算项
-    const budgetItems = exportContainer.querySelectorAll('.budget-item')
-    budgetItems.forEach((item) => {
-      const el = item as HTMLElement
-      el.style.setProperty('background-color', '#f5f7fa')
-      el.style.setProperty('padding', '16px')
-      el.style.setProperty('border-radius', '8px')
-      el.style.setProperty('margin-bottom', '12px')
-    })
-
-    // 添加到body(隐藏)
-    exportContainer.style.position = 'absolute'
-    exportContainer.style.left = '-9999px'
-    document.body.appendChild(exportContainer)
-
-    const canvas = await html2canvas(exportContainer, {
-      backgroundColor: '#f5f7fa',
-      scale: 2,
-      logging: false,
-      useCORS: true,
-      allowTaint: true
-    })
-
-    // 移除容器
-    document.body.removeChild(exportContainer)
-
-    // 转换为图片并下载
-    const link = document.createElement('a')
-    link.download = `旅行计划_${tripPlan.value?.city}_${new Date().getTime()}.png`
-    link.href = canvas.toDataURL('image/png')
-    link.click()
-
-    message.success({ content: '图片导出成功!', key: 'export' })
+    const canvas = await renderExportCanvas()
+    const blob = await canvasToPngBlob(canvas)
+    const saved = await saveFile(blob, `旅行计划_${tripPlan.value?.city}_${new Date().getTime()}.png`, '行程单图片')
+    message.success({ content: saved === 'shared' ? '请在分享面板中选择保存位置' : '图片已保存!', key: 'export' })
     return true
   } catch (error: any) {
     console.error('导出图片失败:', error)
@@ -1021,161 +1074,10 @@ const exportAsImage = async () => {
 const exportAsPDF = async () => {
   try {
     message.loading({ content: '正在生成PDF...', key: 'export', duration: 0 })
-
-    const element = document.querySelector('.main-content') as HTMLElement
-    if (!element) {
-      throw new Error('未找到内容元素')
-    }
-
-    // 分页模式下：导出前确保地图已初始化
-    await ensureMapForExport()
-
-    // 创建一个独立的容器
-    const exportContainer = document.createElement('div')
-    exportContainer.style.width = element.offsetWidth + 'px'
-    exportContainer.style.backgroundColor = '#f5f7fa'
-    exportContainer.style.padding = '20px'
-
-    // 复制所有内容
-    exportContainer.innerHTML = element.innerHTML
-
-    // 分页中被隐藏的面板在导出时全部展开
-    exportContainer.querySelectorAll('.page-pane').forEach((pane) => {
-      (pane as HTMLElement).style.display = 'block'
-    })
-
-    // 处理地图截图
-    const mapContainer = document.getElementById('amap-container')
-    if (mapContainer && map) {
-      const mapCanvas = mapContainer.querySelector('canvas')
-      if (mapCanvas) {
-        const mapSnapshot = mapCanvas.toDataURL('image/png')
-        const exportMapContainer = exportContainer.querySelector('#amap-container')
-        if (exportMapContainer) {
-          exportMapContainer.innerHTML = `<img src="${mapSnapshot}" style="width:100%;height:100%;object-fit:cover;" />`
-        }
-      }
-    }
-
-    // 移除所有ant-card类,替换为纯div
-    const cards = exportContainer.querySelectorAll('.ant-card')
-    cards.forEach((card) => {
-      const cardEl = card as HTMLElement
-      try {
-        cardEl.className = ''
-        cardEl.style.setProperty('background-color', '#ffffff')
-        cardEl.style.setProperty('border-radius', '12px')
-        cardEl.style.setProperty('box-shadow', '0 4px 12px rgba(0, 0, 0, 0.1)')
-        cardEl.style.setProperty('margin-bottom', '20px')
-        cardEl.style.setProperty('overflow', 'hidden')
-      } catch (err) {
-        console.error('设置卡片样式失败:', err)
-      }
-    })
-
-    // 处理卡片头部
-    const cardHeads = exportContainer.querySelectorAll('.ant-card-head')
-    cardHeads.forEach((head) => {
-      const headEl = head as HTMLElement
-      try {
-        headEl.style.setProperty('background-color', '#667eea')
-        headEl.style.setProperty('color', '#ffffff')
-        headEl.style.setProperty('padding', '16px 24px')
-        headEl.style.setProperty('font-size', '18px')
-        headEl.style.setProperty('font-weight', '600')
-      } catch (err) {
-        console.error('设置卡片头部样式失败:', err)
-      }
-    })
-
-    // 处理卡片内容
-    const cardBodies = exportContainer.querySelectorAll('.ant-card-body')
-    cardBodies.forEach((body) => {
-      const bodyEl = body as HTMLElement
-      bodyEl.style.setProperty('background-color', '#ffffff')
-      bodyEl.style.setProperty('padding', '24px')
-    })
-
-    // 处理酒店卡片头部
-    const hotelCards = exportContainer.querySelectorAll('.hotel-card')
-    hotelCards.forEach((card) => {
-      const head = card.querySelector('.ant-card-head') as HTMLElement
-      if (head) {
-        head.style.setProperty('background-color', '#1976d2')
-      }
-      (card as HTMLElement).style.setProperty('background-color', '#e3f2fd')
-    })
-
-    // 处理天气卡片
-    const weatherCards = exportContainer.querySelectorAll('.weather-card')
-    weatherCards.forEach((card) => {
-      (card as HTMLElement).style.setProperty('background-color', '#e0f7fa')
-    })
-
-    // 处理预算总计
-    const budgetTotal = exportContainer.querySelector('.budget-total')
-    if (budgetTotal) {
-      const el = budgetTotal as HTMLElement
-      el.style.setProperty('background-color', '#667eea')
-      el.style.setProperty('color', '#ffffff')
-      el.style.setProperty('padding', '20px')
-      el.style.setProperty('border-radius', '12px')
-      el.style.setProperty('margin-bottom', '20px')
-    }
-
-    // 处理预算项
-    const budgetItems = exportContainer.querySelectorAll('.budget-item')
-    budgetItems.forEach((item) => {
-      const el = item as HTMLElement
-      el.style.setProperty('background-color', '#f5f7fa')
-      el.style.setProperty('padding', '16px')
-      el.style.setProperty('border-radius', '8px')
-      el.style.setProperty('margin-bottom', '12px')
-    })
-
-    // 添加到body(隐藏)
-    exportContainer.style.position = 'absolute'
-    exportContainer.style.left = '-9999px'
-    document.body.appendChild(exportContainer)
-
-    const canvas = await html2canvas(exportContainer, {
-      backgroundColor: '#f5f7fa',
-      scale: 2,
-      logging: false,
-      useCORS: true,
-      allowTaint: true
-    })
-
-    // 移除容器
-    document.body.removeChild(exportContainer)
-
-    const imgData = canvas.toDataURL('image/png')
-    const pdf = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
-    })
-
-    const imgWidth = 210 // A4宽度(mm)
-    const imgHeight = (canvas.height * imgWidth) / canvas.width
-
-    // 如果内容高度超过一页,分页处理
-    let heightLeft = imgHeight
-    let position = 0
-
-    pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight)
-    heightLeft -= 297 // A4高度
-
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight
-      pdf.addPage()
-      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight)
-      heightLeft -= 297
-    }
-
-    pdf.save(`旅行计划_${tripPlan.value?.city}_${new Date().getTime()}.pdf`)
-
-    message.success({ content: 'PDF导出成功!', key: 'export' })
+    const canvas = await renderExportCanvas()
+    const pdfBlob = canvasToPdfBlob(canvas)
+    const saved = await saveFile(pdfBlob, `旅行计划_${tripPlan.value?.city}_${new Date().getTime()}.pdf`, '行程单PDF')
+    message.success({ content: saved === 'shared' ? '请在分享面板中选择保存位置' : 'PDF已保存!', key: 'export' })
     return true
   } catch (error: any) {
     console.error('导出PDF失败:', error)

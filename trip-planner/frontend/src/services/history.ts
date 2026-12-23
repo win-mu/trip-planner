@@ -2,6 +2,7 @@
 // 数据只保存在用户设备（浏览器）本地，不上传服务器。
 // 主存储 IndexedDB（容量大），不可用时降级到 localStorage。
 import type { TripPlan, TripFormData } from '@/types'
+import { saveFile } from '@/utils/download'
 
 export const HISTORY_FORMAT = 'trip-planner-history'
 export const HISTORY_SCHEMA = 1
@@ -282,20 +283,13 @@ export function buildHistoryFile(trips: TripHistoryRecord[]): HistoryFilePayload
   }
 }
 
-/** 触发浏览器下载 .triphist.json 文件 */
-export function downloadHistoryFile(trips: TripHistoryRecord[], filename?: string) {
+/** 保存 .triphist.json 文件（桌面直接下载；手机走系统分享面板，失败则预览兜底） */
+export async function downloadHistoryFile(trips: TripHistoryRecord[], filename?: string) {
   const payload = buildHistoryFile(trips)
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8'
   })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename || `trip-history-${stamp()}.triphist.json`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  setTimeout(() => URL.revokeObjectURL(url), 1500)
+  await saveFile(blob, filename || `trip-history-${stamp()}.triphist.json`, '行程历史存档')
 }
 
 // ============ 识别与导入 ============
