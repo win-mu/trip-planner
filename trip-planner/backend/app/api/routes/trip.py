@@ -1,12 +1,14 @@
 """旅行规划API路由"""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from ...models.schemas import (
     TripRequest,
     TripPlanResponse,
     ErrorResponse
 )
 from ...agents.trip_planner_agent import get_trip_planner_agent
+from ...services.auth import current_auth
+from ...services.ratelimit import client_ip, plan_limiter
 
 router = APIRouter(prefix="/trip", tags=["旅行规划"])
 
@@ -17,9 +19,10 @@ router = APIRouter(prefix="/trip", tags=["旅行规划"])
     summary="生成旅行计划",
     description="根据用户输入的旅行需求,生成详细的旅行计划"
 )
-async def plan_trip(request: TripRequest):
+async def plan_trip(request: TripRequest, http_request: Request,
+                    auth: dict = Depends(current_auth)):
     """
-    生成旅行计划
+    生成旅行计划（需登录；按用户/IP 限流）
 
     Args:
         request: 旅行请求参数
@@ -27,6 +30,7 @@ async def plan_trip(request: TripRequest):
     Returns:
         旅行计划响应
     """
+    plan_limiter.check(auth["username"], auth["role"], client_ip(http_request))
     try:
         print(f"\n{'='*60}")
         print(f"收到旅行规划请求:")

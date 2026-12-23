@@ -3,6 +3,9 @@ import type { TripFormData, TripPlanResponse } from '@/types'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/trip'
 
+// 与门户登录共用的令牌（门户 /api/auth/login 签发后存入 localStorage）
+const getToken = (): string => localStorage.getItem('nl2sql_token') || ''
+
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 120000, // 2分钟超时
@@ -11,9 +14,13 @@ const apiClient = axios.create({
   }
 })
 
-// 请求拦截器
+// 请求拦截器：带上登录令牌
 apiClient.interceptors.request.use(
   (config) => {
+    const token = getToken()
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
     console.log('发送请求:', config.method?.toUpperCase(), config.url)
     return config
   },
@@ -23,7 +30,7 @@ apiClient.interceptors.request.use(
   }
 )
 
-// 响应拦截器
+// 响应拦截器：401 → 回登录页
 apiClient.interceptors.response.use(
   (response) => {
     console.log('收到响应:', response.status, response.config.url)
@@ -31,6 +38,10 @@ apiClient.interceptors.response.use(
   },
   (error) => {
     console.error('响应错误:', error.response?.status, error.message)
+    if (error.response?.status === 401) {
+      localStorage.removeItem('nl2sql_token')
+      window.location.href = '/'
+    }
     return Promise.reject(error)
   }
 )

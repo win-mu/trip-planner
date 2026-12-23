@@ -17,6 +17,9 @@ aiohttp>=3.10.0
 # 环境变量管理
 python-dotenv>=1.0.0
 
+# JWT鉴权（与门户共用令牌）
+PyJWT>=2.8.0
+
 # CORS支持
 python-multipart>=0.0.9
 

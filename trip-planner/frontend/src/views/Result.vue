@@ -825,7 +825,10 @@ const loadAttractionPhotos = async () => {
 
   tripPlan.value.days.forEach(day => {
     day.attractions.forEach(attraction => {
-      const promise = fetch(`/trip/api/poi/photo?name=${encodeURIComponent(attraction.name)}`)
+      const token = localStorage.getItem('nl2sql_token') || ''
+      const promise = fetch(`/trip/api/poi/photo?name=${encodeURIComponent(attraction.name)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      })
         .then(res => res.json())
         .then(data => {
           if (data.success && data.data.photo_url) {
