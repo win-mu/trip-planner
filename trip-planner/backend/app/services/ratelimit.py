@@ -21,9 +21,13 @@ DAILY_PER_IP = int(os.getenv("PLAN_DAILY_PER_IP", "50"))
 
 
 def client_ip(request: Request) -> str:
-    """取真实客户端 IP：nginx 反代写入 X-Real-IP，直连时取 TCP 对端"""
-    return (request.headers.get("X-Real-IP") or "").strip() or (
-        request.client.host if request.client else "unknown")
+    """取真实客户端 IP：仅本机回环反代（127.0.0.1 / ::1）时信任 X-Real-IP，否则取 TCP 对端"""
+    peer = request.client.host if request.client else ""
+    if peer in ("127.0.0.1", "::1"):
+        real = (request.headers.get("X-Real-IP") or "").strip()
+        if real:
+            return real
+    return peer or "unknown"
 
 
 class PlanRateLimiter:
