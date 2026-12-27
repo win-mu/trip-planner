@@ -28,6 +28,11 @@
             </router-link>
           </div>
         </div>
+        <a href="/portal" class="side-portal-link" aria-label="返回工作台" title="返回工作台">
+          <span class="side-portal-arrow" aria-hidden="true">←</span>
+          <span class="side-portal-label">返回工作台</span>
+          <span class="side-portal-short" aria-hidden="true">工作台</span>
+        </a>
       </nav>
 
       <div class="side-foot-card">
@@ -201,6 +206,38 @@ const goHome = () => router.push('/')
   box-shadow: 0 0 0 4px rgba(134, 211, 160, 0.2);
 }
 
+.side-portal-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.side-portal-link:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.side-portal-arrow {
+  width: 22px;
+  text-align: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.side-portal-short {
+  display: none;
+}
+
 .side-foot-card {
   margin-top: auto;
   display: flex;
@@ -296,7 +333,24 @@ const goHome = () => router.push('/')
 
   .side-groups {
     flex-direction: row;
+    align-items: center;
+    gap: 6px;
     margin-left: auto;
+    min-width: 0;
+  }
+
+  .side-portal-link {
+    padding: 7px 10px;
+    font-size: 12.5px;
+    gap: 4px;
+    border-radius: 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .side-portal-arrow {
+    width: auto;
+    font-size: 12.5px;
   }
 
   .side-group-label,
@@ -332,6 +386,26 @@ const goHome = () => router.push('/')
   .app-main {
     margin-left: 0;
     padding: 16px 12px 36px;
+  }
+}
+
+@media (max-width: 520px) {
+  .app-sidebar {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .side-portal-label {
+    display: none;
+  }
+
+  .side-portal-short {
+    display: inline;
+  }
+
+  .side-portal-link {
+    padding: 6px 8px;
+    font-size: 12px;
   }
 }
 
