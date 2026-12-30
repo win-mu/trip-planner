@@ -1,0 +1,99 @@
+# NL2SQL 流式查询平台 — 一键部署（四容器）
+# 用法: docker compose up -d --build
+# 访问: http://服务器IP:8080 （前端） / http://服务器IP:8000/docs （API文档）
+#
+# 面向 2核2G 轻量服务器的内存优化：
+#   MySQL 限制 buffer-pool=128M、关闭 performance_schema
+#   Redis 默认 ~50M，后端 ~150M，Nginx ~10M —— 总占用约 700M，2G 机器可跑
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: nl2sql-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      MYSQL_DATABASE: nl2sql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=128M     # 轻量服务器内存友好
+      - --max-connections=60
+      - --performance-schema=OFF           # 省 ~100M 内存
+    ports:
+      - "${MYSQL_PORT:-127.0.0.1:3306}:3306"   # 默认只绑本机，不暴露公网
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 首次启动自动执行演示数据（建表+种子）
+      - ./setup_database.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-root123}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped        # 重启后自启（缺这个会像 12-14 一样挂了不起来）
+
+  redis:
+    image: redis:7-alpine
+    container_name: nl2sql-redis
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "${REDIS_PORT:-127.0.0.1:6379}:6379"   # 默认只绑本机
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped        # 重启后自启
+
+  backend:
+    build: .
+    container_name: nl2sql-backend
+    env_file:
+      - .env                      # LLM_* 与 NL2SQL_* 从宿主机 .env 读
+    environment:
+      # Docker 网络内覆盖宿主机的本地配置
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: nl2sql
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123}
+      REDIS_URL: redis://redis:6379/0
+      SCHEMA_CACHE_TTL: "300"
+      HISTORY_DB: /data/history.db
+      QUERY_LOG: /app/logs/queries.jsonl
+      NL2SQL_SECRET: ${NL2SQL_SECRET:-change-me-32bytes-in-production!!}
+    ports:
+      # 只绑本机：外部必须走 Nginx(:8080) 才能到 API——
+      # 直连 8000 会绕过反代，转发头可被伪造（限流 IP 可刷）；要看 /docs 用 SSH 隧道
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - backend-data:/data        # 查询历史持久化（重建容器不丢）
+      - backend-logs:/app/logs    # 结构化日志持久化
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: nl2sql-frontend
+    ports:
+      - "127.0.0.1:18081:80"    # 仅绑本机回环 18081；对外 8081 由 Nginx 映射控制（opsctl 可开关）
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  redis-data:
+  backend-data:
+  backend-logs:
