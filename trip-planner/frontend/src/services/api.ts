@@ -47,7 +47,94 @@ apiClient.interceptors.response.use(
 )
 
 /**
- * 生成旅行计划
+ * SSE 流式生成旅行计划（实时推送景点/天气/酒店/行程/预算阶段进度）
+ */
+export interface TripStreamEvent {
+  type: string
+  step?: string
+  count?: number
+  days?: number
+  message?: string
+  data?: any
+}
+
+export async function generateTripPlanStream(
+  formData: TripFormData,
+  onEvent?: (ev: TripStreamEvent) => void
+): Promise<TripPlanResponse> {
+  const token = getToken()
+  const resp = await fetch(`${API_BASE_URL}/api/trip/plan/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(formData),
+  })
+  if (resp.status === 401) {
+    localStorage.removeItem('nl2sql_token')
+    window.location.href = '/'
+    throw new Error('登录已过期，请重新登录')
+  }
+  if (!resp.ok || !resp.body) {
+    let detail = `HTTP ${resp.status}`
+    try {
+      const errJson = await resp.json()
+      if (errJson?.detail) detail = String(errJson.detail)
+    } catch {
+      // ignore
+    }
+    throw new Error(detail)
+  }
+
+  const reader = resp.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  let finalPlan: any = null
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let idx: number
+    while ((idx = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, idx)
+      buffer = buffer.slice(idx + 2)
+      let dataLine = ''
+      for (const line of chunk.split(/\r?\n/)) {
+        if (line.startsWith('data:')) {
+          dataLine += line.slice(5).trim()
+        }
+      }
+      if (!dataLine) continue
+      let ev: TripStreamEvent
+      try {
+        ev = JSON.parse(dataLine)
+      } catch {
+        continue
+      }
+      onEvent?.(ev)
+      if (ev.type === 'error') {
+        throw new Error(ev.message || '生成旅行计划失败')
+      }
+      if (ev.type === 'done' && ev.data) {
+        finalPlan = ev.data
+      }
+    }
+  }
+
+  if (!finalPlan) {
+    throw new Error('流式响应提前结束，未收到完整行程')
+  }
+  return {
+    success: true,
+    message: '旅行计划生成成功',
+    data: finalPlan,
+  }
+}
+
+/**
+ * 生成旅行计划（同步兜底接口）
  */
 export async function generateTripPlan(formData: TripFormData): Promise<TripPlanResponse> {
   try {
@@ -142,6 +229,16 @@ export async function saveCloudTrip(payload: {
 
 export async function listCloudTrips() {
   const response = await apiClient.get('/api/trip/trips')
+  return response.data
+}
+
+export async function getCloudTrip(tripId: string) {
+  const response = await apiClient.get(`/api/trip/trips/${encodeURIComponent(tripId)}`)
+  return response.data
+}
+
+export async function deleteCloudTrip(tripId: string) {
+  const response = await apiClient.delete(`/api/trip/trips/${encodeURIComponent(tripId)}`)
   return response.data
 }
 

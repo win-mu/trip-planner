@@ -388,7 +388,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { generateTripPlan } from '@/services/api'
+import { generateTripPlan, generateTripPlanStream, type TripStreamEvent } from '@/services/api'
 import { generateTripId } from '@/services/history'
 import type { TripFormData } from '@/types'
 import type { Dayjs } from 'dayjs'
@@ -473,26 +473,36 @@ const handleSubmit = async () => {
   }
 
   loading.value = true
-  loadingProgress.value = 0
-  loadingStatus.value = '正在初始化...'
+  loadingProgress.value = 6
+  loadingStatus.value = '🚀 正在连接多智能体规划引擎...'
 
-  // 模拟进度更新
+  // 轻微心跳推进，防止单阶段等待过久显得卡顿
   const progressInterval = setInterval(() => {
-    if (loadingProgress.value < 90) {
-      loadingProgress.value += 10
-
-      // 更新状态文本
-      if (loadingProgress.value <= 30) {
-        loadingStatus.value = '🔍 正在搜索景点...'
-      } else if (loadingProgress.value <= 50) {
-        loadingStatus.value = '🌤️ 正在查询天气...'
-      } else if (loadingProgress.value <= 70) {
-        loadingStatus.value = '🏨 正在推荐酒店...'
-      } else {
-        loadingStatus.value = '📋 正在生成行程计划...'
-      }
+    if (loadingProgress.value < 92) {
+      loadingProgress.value += 1
     }
-  }, 500)
+  }, 1500)
+
+  const handleStreamEvent = (ev: TripStreamEvent) => {
+    if (ev.message) loadingStatus.value = ev.message
+    if (ev.type === 'stage' && ev.step === 'parallel_search') {
+      loadingProgress.value = Math.max(loadingProgress.value, 14)
+    } else if (ev.type === 'attractions') {
+      loadingProgress.value = Math.max(loadingProgress.value, 34)
+    } else if (ev.type === 'weather') {
+      loadingProgress.value = Math.max(loadingProgress.value, 48)
+    } else if (ev.type === 'hotels') {
+      loadingProgress.value = Math.max(loadingProgress.value, 60)
+    } else if (ev.type === 'stage' && ev.step === 'itinerary') {
+      loadingProgress.value = Math.max(loadingProgress.value, 68)
+    } else if (ev.type === 'itinerary') {
+      loadingProgress.value = Math.max(loadingProgress.value, 84)
+    } else if (ev.type === 'stage' && ev.step === 'budget') {
+      loadingProgress.value = Math.max(loadingProgress.value, 90)
+    } else if (ev.type === 'done') {
+      loadingProgress.value = 100
+    }
+  }
 
   try {
     const requestData: TripFormData = {
@@ -513,7 +523,18 @@ const handleSubmit = async () => {
       include_ticket: formData.include_ticket
     }
 
-    const response = await generateTripPlan(requestData)
+    let response
+    try {
+      response = await generateTripPlanStream(requestData, handleStreamEvent)
+    } catch (streamErr: any) {
+      // 401 或限流错误直接抛出，其余流式异常自动降级到同步接口兜底
+      const errText = String(streamErr?.message || '')
+      if (errText.includes('登录') || errText.includes('频繁') || errText.includes('429')) {
+        throw streamErr
+      }
+      loadingStatus.value = '🔄 流式连接波动，已自动切换标准通道继续规划...'
+      response = await generateTripPlan(requestData)
+    }
 
     clearInterval(progressInterval)
     loadingProgress.value = 100

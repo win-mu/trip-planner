@@ -78,6 +78,49 @@
           </div>
         </div>
 
+        <!-- ☁️ 云端同步行程 -->
+        <div class="cloud-section">
+          <div class="section-head">
+            <span class="section-title">☁️ 云端同步行程（{{ cloudTrips.length }}）</span>
+            <span class="section-sub">
+              跨设备云端持久化 · 支持只读分享链接
+              <a-button size="small" :loading="cloudLoading" style="margin-left: 8px" @click="loadCloud">刷新云端</a-button>
+            </span>
+          </div>
+          <div v-if="cloudTrips.length" class="cloud-grid">
+            <a-card v-for="ct in cloudTrips" :key="ct.id" class="history-card cloud-card" :bordered="false">
+              <div class="card-main">
+                <div class="card-info">
+                  <div class="card-title">
+                    {{ ct.title || ct.city || '未命名云端行程' }}
+                    <span class="cloud-badge">云端</span>
+                  </div>
+                  <div class="card-meta">
+                    <span v-if="ct.city">📍 {{ ct.city }}</span>
+                    <span v-if="ct.days_count">· 📅 {{ ct.days_count }} 天</span>
+                    <span v-if="ct.updated_at">· 🕒 {{ formatTime(ct.updated_at) }}</span>
+                  </div>
+                </div>
+                <div class="card-actions">
+                  <a-button type="primary" size="small" @click="openCloudTrip(ct.id)">查看</a-button>
+                  <a-button size="small" @click="shareCloudTrip(ct.id)">🔗 分享</a-button>
+                  <a-popconfirm
+                    :title="`删除云端行程「${ct.title || ct.city}」？`"
+                    ok-text="删除"
+                    cancel-text="取消"
+                    @confirm="removeCloudTrip(ct.id)"
+                  >
+                    <a-button size="small" danger>删除</a-button>
+                  </a-popconfirm>
+                </div>
+              </div>
+            </a-card>
+          </div>
+          <div v-else class="cloud-empty">
+            暂无云端同步行程，点击下方任意本地行程的「☁️ 存云端」即可跨设备同步或生成分享链接。
+          </div>
+        </div>
+
         <!-- 本次登录临时记录（仅本次会话有效） -->
         <div v-if="filteredSessionRecords.length" class="session-section">
           <div class="section-head">
@@ -108,6 +151,7 @@
                 </div>
                 <div class="card-actions">
                   <a-button type="primary" size="small" @click="openRecord(rec)">查看</a-button>
+                  <a-button size="small" @click="syncRecordToCloud(rec)">☁️ 存云端</a-button>
                   <a-button size="small" @click="exportOne(rec)">导出</a-button>
                   <a-popconfirm
                     :title="`删除「${rec.title}」？删除后不可恢复`"
@@ -209,6 +253,7 @@
                 </div>
                 <div class="card-actions">
                   <a-button type="primary" size="small" @click="openRecord(rec)">查看</a-button>
+                  <a-button size="small" @click="syncRecordToCloud(rec)">☁️ 存云端</a-button>
                   <a-button size="small" @click="exportOne(rec)">导出</a-button>
                   <a-popconfirm
                     :title="`删除「${rec.title}」？删除后不可恢复`"
@@ -339,6 +384,13 @@ import { message, Modal } from 'ant-design-vue'
 import type { TripPlan } from '@/types'
 import { getTicketStatus, reconcileTicketInfo } from '@/utils/ticket'
 import {
+  listCloudTrips,
+  getCloudTrip,
+  saveCloudTrip,
+  deleteCloudTrip,
+  createTripShare
+} from '@/services/api'
+import {
   listTripHistory,
   deleteTripHistory,
   clearTripHistory,
@@ -354,6 +406,8 @@ import {
 const router = useRouter()
 const records = ref<TripHistoryRecord[]>([])
 const sessionRecords = ref<TripHistoryRecord[]>([])
+const cloudTrips = ref<any[]>([])
+const cloudLoading = ref(false)
 const loading = ref(false)
 const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -447,6 +501,95 @@ const resetFilters = () => {
   cityFilter.value = 'all'
 }
 
+const loadCloud = async () => {
+  cloudLoading.value = true
+  try {
+    const res = await listCloudTrips()
+    cloudTrips.value = Array.isArray(res?.items) ? res.items : []
+  } catch {
+    // 未登录或云端服务暂不可用时不阻塞本地历史
+  } finally {
+    cloudLoading.value = false
+  }
+}
+
+const openCloudTrip = async (tripId: string) => {
+  try {
+    const res = await getCloudTrip(tripId)
+    const rec = res?.data
+    if (!rec?.plan) {
+      message.error('云端行程数据为空')
+      return
+    }
+    const plan = reconcileTicketInfo(rec.plan) as TripPlan
+    sessionStorage.setItem('tripFromHistory', '1')
+    sessionStorage.setItem('tripId', rec.id || tripId)
+    sessionStorage.setItem('tripPlan', JSON.stringify(plan))
+    sessionStorage.setItem('tripVersions', JSON.stringify({ 1: plan }))
+    sessionStorage.setItem('tripVersionFeedbacks', JSON.stringify({}))
+    sessionStorage.setItem('tripVersionTimes', JSON.stringify({ 1: rec.updated_at || new Date().toISOString() }))
+    sessionStorage.setItem('tripVersionCurrent', '1')
+    if (rec.request) {
+      sessionStorage.setItem('tripRequest', JSON.stringify(rec.request))
+    } else {
+      sessionStorage.removeItem('tripRequest')
+    }
+    router.push('/result')
+  } catch (e: any) {
+    message.error(e?.response?.data?.detail || e?.message || '读取云端行程失败')
+  }
+}
+
+const syncRecordToCloud = async (rec: TripHistoryRecord) => {
+  const plan = planOf(rec)
+  if (!plan) {
+    message.warning('该记录暂无可同步的行程内容')
+    return
+  }
+  try {
+    await saveCloudTrip({
+      trip_id: rec.id,
+      title: rec.title,
+      plan,
+      request: rec.request,
+    })
+    message.success('已同步到云端')
+    await loadCloud()
+  } catch (e: any) {
+    message.error(e?.response?.data?.detail || e?.message || '同步云端失败')
+  }
+}
+
+const shareCloudTrip = async (tripId: string) => {
+  try {
+    const res = await createTripShare(tripId)
+    const token = res?.share_token
+    if (!token) {
+      message.error('生成分享链接失败')
+      return
+    }
+    const shareUrl = `${window.location.origin}/trip/api/trip/share/${encodeURIComponent(token)}`
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      message.success('只读分享链接已复制到剪贴板')
+    } catch {
+      Modal.info({ title: '云端只读分享链接', content: shareUrl })
+    }
+  } catch (e: any) {
+    message.error(e?.response?.data?.detail || e?.message || '生成分享链接失败')
+  }
+}
+
+const removeCloudTrip = async (tripId: string) => {
+  try {
+    await deleteCloudTrip(tripId)
+    message.success('已删除云端行程')
+    await loadCloud()
+  } catch (e: any) {
+    message.error(e?.response?.data?.detail || e?.message || '删除云端行程失败')
+  }
+}
+
 const load = async () => {
   loading.value = true
   try {
@@ -458,6 +601,7 @@ const load = async () => {
         if (v.plan) v.plan = reconcileTicketInfo(v.plan) as TripPlan
       }
     }
+    loadCloud()
   } finally {
     loading.value = false
   }
@@ -1376,5 +1520,40 @@ const formatTime = (iso?: string) => {
     grid-template-columns: 1fr;
     gap: 14px;
   }
+}
+
+.cloud-section {
+  margin-bottom: 24px;
+}
+
+.cloud-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cloud-card {
+  border-left: 4px solid #34d399 !important;
+}
+
+.cloud-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #065f46;
+  background: #d1fae5;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.cloud-empty {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px dashed rgba(16, 185, 129, 0.35);
+  color: #4b5563;
+  font-size: 13px;
 }
 </style>
