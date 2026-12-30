@@ -347,6 +347,7 @@ import {
   clearSessionHistory,
   importHistoryText,
   downloadHistoryFile,
+  isSeedRecord,
   type TripHistoryRecord
 } from '@/services/history'
 
@@ -431,7 +432,8 @@ const sortRecords = (list: TripHistoryRecord[]): TripHistoryRecord[] => {
   } else {
     arr.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
   }
-  return arr
+  // 用户自己保存的行程始终排在内置示例之前
+  return [...arr.filter((r) => !isSeedRecord(r)), ...arr.filter((r) => isSeedRecord(r))]
 }
 
 const filteredRecords = computed(() => sortRecords(records.value.filter(matchesFilter)))

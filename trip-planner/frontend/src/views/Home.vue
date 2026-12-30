@@ -1175,27 +1175,36 @@ const handleSubmit = async () => {
 }
 
 @media (max-width: 768px) {
+  /* 手机端首屏优先展示行程表单，概览统计卡置于表单下方 */
+  .side-col {
+    order: 2;
+  }
+
   .page-header {
-    margin-bottom: 16px;
-    gap: 12px;
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+
+  .eyebrow {
+    font-size: 10.5px;
+    padding: 4px 10px;
   }
 
   .page-title {
-    font-size: 28px;
-    margin: 10px 0 6px;
+    font-size: 24px;
+    margin: 6px 0 4px;
   }
 
   .page-subtitle {
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .header-chip {
-    font-size: 11px;
-    padding: 6px 12px;
+    display: none;
   }
 
   .form-card {
-    border-radius: 18px !important;
+    border-radius: 20px !important;
   }
 
   .form-card :deep(.ant-card-body) {
@@ -1203,9 +1212,9 @@ const handleSubmit = async () => {
   }
 
   .form-section {
-    margin-bottom: 14px;
+    margin-bottom: 12px;
     padding: 14px 12px;
-    border-radius: 12px;
+    border-radius: 14px;
   }
 
   .section-header {
@@ -1213,31 +1222,50 @@ const handleSubmit = async () => {
   }
 
   .section-title {
-    font-size: 13px;
+    font-size: 13.5px;
   }
 
   .form-card :deep(.ant-form-item) {
     margin-bottom: 14px;
   }
 
+  /* 手机端输入框 16px 防 iOS 自动缩放 + 增大触控高度 */
+  .form-card :deep(.ant-input),
+  .form-card :deep(.ant-picker-input > input),
+  .form-card :deep(.ant-input-number-input),
+  .form-card :deep(.ant-select-selection-item) {
+    font-size: 16px !important;
+  }
+
   .preference-tag :deep(.ant-checkbox-wrapper) {
-    padding: 6px 11px;
-    font-size: 12px;
+    padding: 8px 13px;
+    font-size: 13px;
+    border-radius: 999px;
+    touch-action: manipulation;
   }
 
   .budget-switch-text {
-    font-size: 12px;
+    font-size: 12.5px;
+  }
+
+  .budget-radio-group {
+    display: flex;
+    width: 100%;
   }
 
   .budget-radio-group :deep(.ant-radio-button-wrapper) {
-    height: 38px;
-    line-height: 36px;
-    font-size: 13px;
+    flex: 1;
+    text-align: center;
+    height: 42px;
+    line-height: 40px;
+    font-size: 14px;
   }
 
   .submit-button {
-    height: 48px;
-    font-size: 15px;
+    height: 50px;
+    font-size: 15.5px;
+    border-radius: 14px;
+    touch-action: manipulation;
   }
 
   .local-save-tip {

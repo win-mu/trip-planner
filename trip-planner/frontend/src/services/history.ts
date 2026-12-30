@@ -3,6 +3,7 @@
 // 主存储 IndexedDB（容量大），不可用时降级到 localStorage。
 import type { TripPlan, TripFormData } from '@/types'
 import { saveFile } from '@/utils/download'
+import { SEED_TRIP_RECORDS, SEED_ID_PREFIX } from './seedTrips'
 
 export const HISTORY_FORMAT = 'trip-planner-history'
 export const HISTORY_SCHEMA = 1
@@ -101,12 +102,49 @@ function sortByUpdated(list: TripHistoryRecord[]): TripHistoryRecord[] {
   return [...list].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
 }
 
+// ============ 内置示例种子（只在本地没有/补充展示，不写入用户历史库） ============
+
+const SEED_HIDDEN_KEY = 'trip_planner_seed_hidden'
+const SEED_HIDDEN_ALL = '__all__'
+
+/** 是否为内置示例行程 */
+export function isSeedRecord(rec: { id?: string } | null | undefined): boolean {
+  return !!rec?.id && rec.id.startsWith(SEED_ID_PREFIX)
+}
+
+function readHiddenSeeds(): string[] {
+  try {
+    const raw = localStorage.getItem(SEED_HIDDEN_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+function writeHiddenSeeds(list: string[]) {
+  try {
+    localStorage.setItem(SEED_HIDDEN_KEY, JSON.stringify([...new Set(list)]))
+  } catch (e) {
+    console.warn('[history] 写入种子隐藏标记失败', e)
+  }
+}
+
+function visibleSeedRecords(): TripHistoryRecord[] {
+  const hidden = readHiddenSeeds()
+  if (hidden.includes(SEED_HIDDEN_ALL)) return []
+  // 返回深拷贝，避免页面上的兼容修正污染种子原始数据
+  return SEED_TRIP_RECORDS.filter((r) => !hidden.includes(r.id)).map((r) =>
+    JSON.parse(JSON.stringify(r))
+  )
+}
+
 // ============ 增删改查 ============
 
-/** 读取全部历史，按更新时间倒序 */
+/** 读取全部历史，按更新时间倒序；用户条目始终排在示例种子之前 */
 export async function listTripHistory(): Promise<TripHistoryRecord[]> {
   const map = new Map<string, TripHistoryRecord>()
-  for (const r of lsRead()) map.set(r.id, r)
+  for (const r of lsRead()) if (!isSeedRecord(r)) map.set(r.id, r)
 
   const db = await openDB()
   if (db) {
@@ -118,6 +156,7 @@ export async function listTripHistory(): Promise<TripHistoryRecord[]> {
         req.onerror = () => resolve([])
       })
       for (const r of all) {
+        if (isSeedRecord(r)) continue
         const old = map.get(r.id)
         if (!old || (r.updatedAt || '') >= (old.updatedAt || '')) map.set(r.id, r)
       }
@@ -125,7 +164,9 @@ export async function listTripHistory(): Promise<TripHistoryRecord[]> {
       console.warn('[history] 读取 IndexedDB 失败，使用本地兜底', e)
     }
   }
-  return sortByUpdated([...map.values()])
+  const own = sortByUpdated([...map.values()])
+  const seeds = sortByUpdated(visibleSeedRecords())
+  return [...own, ...seeds]
 }
 
 /** 新增或更新一条历史（同一趟行程始终使用同一个 id） */
@@ -150,8 +191,12 @@ export async function saveTripHistory(record: TripHistoryRecord): Promise<void> 
   lsWrite(sortByUpdated(list))
 }
 
-/** 删除一条历史 */
+/** 删除一条历史（种子记录只做隐藏标记，不动用户数据） */
 export async function deleteTripHistory(id: string): Promise<void> {
+  if (isSeedRecord({ id })) {
+    writeHiddenSeeds([...readHiddenSeeds(), id])
+    return
+  }
   const db = await openDB()
   if (db) {
     try {
@@ -186,6 +231,7 @@ export async function clearTripHistory(): Promise<void> {
     }
   }
   lsWrite([])
+  writeHiddenSeeds([SEED_HIDDEN_ALL])
 }
 
 // ============ 本次登录（会话级）临时历史 ============

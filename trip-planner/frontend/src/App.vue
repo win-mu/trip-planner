@@ -50,6 +50,22 @@
     <main class="app-main">
       <router-view />
     </main>
+
+    <!-- 手机端专属：马卡龙底部 App TabBar（≤768px 显示） -->
+    <nav class="trip-mobile-tabbar" aria-label="手机端主导航">
+      <router-link to="/" class="tm-tab" :class="{ active: route.path === '/' }">
+        <span class="tm-icon" aria-hidden="true">✈</span>
+        <span>新行程</span>
+      </router-link>
+      <router-link to="/history" class="tm-tab" :class="{ active: route.path === '/history' }">
+        <span class="tm-icon" aria-hidden="true">◷</span>
+        <span>我的行程</span>
+      </router-link>
+      <a href="/portal" class="tm-tab">
+        <span class="tm-icon" aria-hidden="true">⌂</span>
+        <span>工作台</span>
+      </a>
+    </nav>
   </div>
 </template>
 
@@ -389,10 +405,27 @@ const goHome = () => router.push('/')
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 768px) {
   .app-sidebar {
-    gap: 8px;
-    padding: 8px 10px;
+    padding: 9px 14px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+
+  .side-nav-card {
+    display: none;
+  }
+
+  .side-portal-link {
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: rgba(158, 223, 180, 0.22);
+    border: 1px solid rgba(134, 211, 160, 0.45);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    touch-action: manipulation;
   }
 
   .side-portal-label {
@@ -403,20 +436,63 @@ const goHome = () => router.push('/')
     display: inline;
   }
 
-  .side-portal-link {
-    padding: 6px 8px;
-    font-size: 12px;
+  .app-main {
+    margin-left: 0;
+    padding: 14px 12px calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .trip-mobile-tabbar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 120;
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -8px 28px rgba(44, 58, 74, 0.08);
+  }
+
+  .tm-tab {
+    flex: 1;
+    min-height: 48px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+    touch-action: manipulation;
+    transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  }
+
+  .tm-icon {
+    font-size: 17px;
+    line-height: 1.1;
+  }
+
+  .tm-tab.active {
+    background: var(--accent-soft);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px rgba(134, 211, 160, 0.45);
+  }
+
+  .tm-tab:active {
+    transform: scale(0.96);
   }
 }
 
-@media (max-width: 420px) {
-  .brand-text strong {
-    font-size: 13px;
-  }
-
-  .side-item {
-    padding: 7px 9px;
-    font-size: 12px;
+@media (min-width: 769px) {
+  .trip-mobile-tabbar {
+    display: none;
   }
 }
 </style>

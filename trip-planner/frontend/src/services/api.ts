@@ -100,5 +100,63 @@ export async function planRoute(payload: {
   }
 }
 
+/**
+ * 局部单日修订（仅修改指定天，保留其余天数不动）
+ */
+export async function patchTripDay(
+  plan: any,
+  dayIndex: number,
+  instruction: string
+): Promise<TripPlanResponse> {
+  const response = await apiClient.post<TripPlanResponse>('/api/trip/patch', {
+    plan,
+    day_index: dayIndex,
+    instruction,
+  })
+  return response.data
+}
+
+/**
+ * 导出标准日历 (.ics) 或 Markdown 文档
+ */
+export async function exportTripFile(plan: any, format: 'ics' | 'markdown'): Promise<Blob> {
+  const response = await apiClient.post(`/api/trip/export/${format}`, { plan }, {
+    responseType: 'blob',
+  })
+  return response.data
+}
+
+/**
+ * 云端行程持久化与只读分享
+ */
+export async function saveCloudTrip(payload: {
+  trip_id?: string
+  title?: string
+  plan: any
+  request?: any
+  note?: string
+}) {
+  const response = await apiClient.post('/api/trip/trips', payload)
+  return response.data
+}
+
+export async function listCloudTrips() {
+  const response = await apiClient.get('/api/trip/trips')
+  return response.data
+}
+
+export async function createTripShare(tripId: string) {
+  const response = await apiClient.post(`/api/trip/trips/${encodeURIComponent(tripId)}/share`)
+  return response.data
+}
+
+/**
+ * 生成免 Key 高德地图一键导航 URI
+ */
+export function buildAmapNavUrl(name: string, lng?: number, lat?: number): string {
+  if (lng == null || lat == null) return ''
+  return `https://uri.amap.com/marker?position=${lng},${lat}&name=${encodeURIComponent(name || '目的地')}&coordinate=gaode&callnative=1`
+}
+
 export default apiClient
 

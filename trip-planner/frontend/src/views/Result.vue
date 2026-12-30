@@ -16,6 +16,10 @@
           ❌ 取消编辑
         </a-button>
 
+        <a-button v-if="!editMode && tripPlan" @click="handleSaveCloud" :loading="savingCloud" type="default">
+          ☁️ 云端保存
+        </a-button>
+
         <!-- 导出按钮 -->
         <a-dropdown v-if="!editMode">
           <template #overlay>
@@ -25,6 +29,12 @@
               </a-menu-item>
               <a-menu-item key="pdf" @click="exportAsPDF">
                 📄 导出为PDF
+              </a-menu-item>
+              <a-menu-item key="ics" @click="exportAsIcs">
+                📅 导出为日历 (.ics)
+              </a-menu-item>
+              <a-menu-item key="md" @click="exportAsMarkdown">
+                📝 导出为 Markdown
               </a-menu-item>
             </a-menu>
           </template>
@@ -160,6 +170,11 @@
                   <span class="label">🏨 住宿:</span>
                   <span class="value">{{ day.accommodation }}</span>
                 </div>
+                <div v-if="!editMode" class="info-row" style="margin-top: 8px">
+                  <a-button size="small" :loading="patchingDay === day.day_index" @click="handlePatchDay(day.day_index)">
+                    ✨ 仅局部修改第{{ day.day_index + 1 }}天
+                  </a-button>
+                </div>
               </div>
 
               <!-- 景点安排 -->
@@ -235,6 +250,11 @@
                         <p><strong>游览时长:</strong> {{ item.visit_duration }}分钟</p>
                         <p><strong>描述:</strong> {{ item.description }}</p>
                         <p v-if="item.rating"><strong>评分:</strong> {{ item.rating }}⭐</p>
+                        <p v-if="item.location?.longitude && item.location?.latitude">
+                          <a :href="buildAmapNavUrl(item.name, item.location.longitude, item.location.latitude)" target="_blank" rel="noopener noreferrer">
+                            🧭 高德地图一键导航
+                          </a>
+                        </p>
                       </div>
                     </a-card>
                   </a-list-item>
@@ -457,7 +477,15 @@ import AMapLoader from '@amap/amap-jsapi-loader'
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import type { TripPlan, TripFormData, Attraction } from '@/types'
-import { generateTripPlan, planRoute, type RoutePlan } from '@/services/api'
+import {
+  generateTripPlan,
+  planRoute,
+  patchTripDay,
+  exportTripFile,
+  saveCloudTrip,
+  buildAmapNavUrl,
+  type RoutePlan
+} from '@/services/api'
 import { getTicketStatus, reconcileTicketInfo } from '@/utils/ticket'
 import { saveFile, saveFiles } from '@/utils/download'
 import {
@@ -1144,6 +1172,65 @@ const canvasToPdfBlob = (canvas: HTMLCanvasElement): Blob => {
   }
 
   return pdf.output('blob') as Blob
+}
+
+const savingCloud = ref(false)
+const patchingDay = ref<number | null>(null)
+
+const exportAsIcs = async () => {
+  if (!tripPlan.value) return
+  try {
+    message.loading({ content: '正在生成日历文件...', key: 'export_ics', duration: 0 })
+    const blob = await exportTripFile(tripPlan.value, 'ics')
+    await saveFile(blob, `旅行计划_${tripPlan.value.city}_${Date.now()}.ics`, '日历行程')
+    message.success({ content: '日历 (.ics) 已导出!', key: 'export_ics' })
+  } catch (e: any) {
+    message.error({ content: `导出日历失败: ${e.message || '请稍后重试'}`, key: 'export_ics' })
+  }
+}
+
+const exportAsMarkdown = async () => {
+  if (!tripPlan.value) return
+  try {
+    message.loading({ content: '正在生成 Markdown...', key: 'export_md', duration: 0 })
+    const blob = await exportTripFile(tripPlan.value, 'markdown')
+    await saveFile(blob, `旅行计划_${tripPlan.value.city}_${Date.now()}.md`, 'Markdown行程')
+    message.success({ content: 'Markdown 已导出!', key: 'export_md' })
+  } catch (e: any) {
+    message.error({ content: `导出 Markdown 失败: ${e.message || '请稍后重试'}`, key: 'export_md' })
+  }
+}
+
+const handleSaveCloud = async () => {
+  if (!tripPlan.value) return
+  savingCloud.value = true
+  try {
+    const res = await saveCloudTrip({ plan: tripPlan.value, note: '手动云端保存' })
+    message.success(`已保存到云端（版本 v${res?.data?.version || 1}）`)
+  } catch (e: any) {
+    message.error(`云端保存失败: ${e.response?.data?.detail || e.message || '请稍后重试'}`)
+  } finally {
+    savingCloud.value = false
+  }
+}
+
+const handlePatchDay = async (dayIdx: number) => {
+  if (!tripPlan.value) return
+  const instruction = window.prompt(`请输入对第 ${dayIdx + 1} 天的局部修改要求（例如：下午换成室内博物馆 / 行程轻松一点）：`)
+  if (!instruction || !instruction.trim()) return
+  patchingDay.value = dayIdx
+  try {
+    message.loading({ content: `正在局部修订第 ${dayIdx + 1} 天...`, key: 'patch_day', duration: 0 })
+    const res = await patchTripDay(tripPlan.value, dayIdx, instruction.trim())
+    if (res.success && res.data) {
+      tripPlan.value = res.data
+      message.success({ content: `第 ${dayIdx + 1} 天已局部更新，其余天数保持不变`, key: 'patch_day' })
+    }
+  } catch (e: any) {
+    message.error({ content: `局部修订失败: ${e.response?.data?.detail || e.message || '请稍后重试'}`, key: 'patch_day' })
+  } finally {
+    patchingDay.value = null
+  }
 }
 
 // 导出为图片
