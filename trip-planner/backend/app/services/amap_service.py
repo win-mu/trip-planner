@@ -52,15 +52,44 @@ class AmapService:
         if not self.api_key:
             raise ValueError("高德地图API Key未配置，请在.env文件中设置AMAP_API_KEY")
 
-    def _request(self, path: str, params: Dict[str, Any]) -> Dict[str, Any]:
-        """发送请求"""
-        params["key"] = self.api_key
-        with httpx.Client(timeout=30) as client:
-            resp = client.get(f"{self.base_url}{path}", params=params)
-            return resp.json()
+        # 复用持久连接池（线程安全），避免每次请求重建 TLS 握手
+        self._client = httpx.Client(
+            timeout=httpx.Timeout(12.0, connect=5.0),
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+
+    def _request(self, path: str, params: Dict[str, Any], retries: int = 2) -> Dict[str, Any]:
+        """发送请求（带短暂指数退避重试）"""
+        import time
+        req_params = dict(params)
+        req_params["key"] = self.api_key
+        last_err: Optional[Exception] = None
+        for attempt in range(retries + 1):
+            try:
+                resp = self._client.get(f"{self.base_url}{path}", params=req_params)
+                resp.raise_for_status()
+                return resp.json()
+            except Exception as e:
+                last_err = e
+                if attempt < retries:
+                    time.sleep(0.25 * (2 ** attempt))
+        if last_err:
+            raise last_err
+        return {}
 
     def search_poi(self, keywords: str, city: str, citylimit: bool = True) -> List[POIInfo]:
-        """搜索POI"""
+        """搜索POI（带缓存）"""
+        from .cache_service import get_cache_service, TTL_POI
+
+        cache = get_cache_service()
+        cache_key = f"amap:poi:{city}:{keywords}:{int(citylimit)}"
+        cached = cache.get(cache_key)
+        if isinstance(cached, list):
+            try:
+                return [POIInfo(**item) for item in cached]
+            except Exception:
+                pass
+
         try:
             data = self._request("/v3/place/text", {
                 "keywords": keywords,
@@ -72,8 +101,10 @@ class AmapService:
             if data.get("status") == "1":
                 pois = []
                 for poi in data.get("pois", []):
-                    loc = poi.get("location", "116.397128,39.916527").split(",")
-                    # tel/address可能是字符串或列表，统一处理
+                    loc_raw = poi.get("location", "")
+                    if not isinstance(loc_raw, str) or "," not in loc_raw:
+                        continue
+                    loc = loc_raw.split(",")
                     tel = poi.get("tel", "")
                     if isinstance(tel, list):
                         tel = tel[0] if tel else ""
@@ -91,6 +122,8 @@ class AmapService:
                         ),
                         tel=tel
                     ))
+                if pois:
+                    cache.set(cache_key, [p.model_dump() for p in pois], ttl=TTL_POI)
                 return pois
             return []
         except Exception as e:
@@ -98,20 +131,43 @@ class AmapService:
             return []
 
     def get_poi_photos(self, poi_id: str) -> List[str]:
-        """获取POI图片列表"""
+        """获取POI图片列表（带缓存）"""
+        from .cache_service import get_cache_service, TTL_POI
+
+        if not poi_id:
+            return []
+        cache = get_cache_service()
+        cache_key = f"amap:photos:{poi_id}"
+        cached = cache.get(cache_key)
+        if isinstance(cached, list):
+            return cached
+
         try:
             data = self._request("/v3/place/detail", {"id": poi_id, "extensions": "all"})
 
             if data.get("status") == "1" and data.get("pois"):
                 photos = data["pois"][0].get("photos", [])
-                return [p.get("url", "") for p in photos if p.get("url")]
+                urls = [p.get("url", "") for p in photos if p.get("url")]
+                cache.set(cache_key, urls, ttl=TTL_POI)
+                return urls
             return []
         except Exception as e:
             print(f"[ERROR] 获取POI图片失败: {e}")
             return []
 
     def get_weather(self, city: str) -> List[WeatherInfo]:
-        """查询天气"""
+        """查询天气（带 2 小时短缓存）"""
+        from .cache_service import get_cache_service, TTL_WEATHER
+
+        cache = get_cache_service()
+        cache_key = f"amap:weather:{city}"
+        cached = cache.get(cache_key)
+        if isinstance(cached, list):
+            try:
+                return [WeatherInfo(**item) for item in cached]
+            except Exception:
+                pass
+
         try:
             data = self._request("/v3/weather/weatherInfo", {
                 "city": city,
@@ -131,6 +187,8 @@ class AmapService:
                             wind_direction=cast.get("winddirection", ""),
                             wind_power=cast.get("windpower", "")
                         ))
+                if weather_list:
+                    cache.set(cache_key, [w.model_dump() for w in weather_list], ttl=TTL_WEATHER)
                 return weather_list
             return []
         except Exception as e:
@@ -203,10 +261,9 @@ class AmapService:
         destination_city: Optional[str] = None,
         route_type: str = "walking"
     ) -> Dict[str, Any]:
-        """规划路线：返回 {distance, duration, route_type, description, polyline}，失败返回 {}
+        """规划路线（带 7 天路线腿缓存）：返回 {distance, duration, route_type, description, polyline}"""
+        from .cache_service import get_cache_service, TTL_ROUTE
 
-        origin_address / destination_address 支持地址文本或 "lng,lat" 坐标串。
-        """
         try:
             origin = self._resolve_point(origin_address, origin_city)
             destination = self._resolve_point(destination_address, destination_city)
@@ -215,6 +272,13 @@ class AmapService:
 
             rtype = route_type if route_type in ("walking", "driving", "transit") else "walking"
             city = origin_city or destination_city
+
+            cache = get_cache_service()
+            cache_key = f"amap:route:{origin}:{destination}:{rtype}:{city or ''}"
+            cached = cache.get(cache_key)
+            if isinstance(cached, dict) and cached.get("distance") is not None:
+                return cached
+
             result = self._query_route(origin, destination, rtype, city)
             if not result and rtype == "transit":
                 # 公交无方案（线路覆盖不足/距离太短）时降级为步行
@@ -227,19 +291,29 @@ class AmapService:
             duration = int(result["duration"])
             name = _ROUTE_TYPE_NAMES.get(rtype, rtype)
             description = f"{name}约{_format_duration(duration)} · {_format_distance(distance)}"
-            return {
+            payload = {
                 "distance": distance,
                 "duration": duration,
                 "route_type": rtype,
                 "description": description,
                 "polyline": result["polyline"],
             }
+            cache.set(cache_key, payload, ttl=TTL_ROUTE)
+            return payload
         except Exception as e:
             print(f"[ERROR] 路线规划失败: {e}")
             return {}
 
     def geocode(self, address: str, city: Optional[str] = None) -> Optional[Location]:
-        """地理编码"""
+        """地理编码（带缓存）"""
+        from .cache_service import get_cache_service, TTL_POI
+
+        cache = get_cache_service()
+        cache_key = f"amap:geo:{city or ''}:{address}"
+        cached = cache.get(cache_key)
+        if isinstance(cached, dict) and "longitude" in cached and "latitude" in cached:
+            return Location(longitude=float(cached["longitude"]), latitude=float(cached["latitude"]))
+
         try:
             params = {"address": address}
             if city:
@@ -248,9 +322,12 @@ class AmapService:
             data = self._request("/v3/geocode/geo", params)
 
             if data.get("status") == "1" and data.get("geocodes"):
-                loc_str = data["geocodes"][0].get("location", "116.397128,39.916527")
-                lng, lat = loc_str.split(",")
-                return Location(longitude=float(lng), latitude=float(lat))
+                loc_str = data["geocodes"][0].get("location", "")
+                if "," in loc_str:
+                    lng, lat = loc_str.split(",")[:2]
+                    loc = Location(longitude=float(lng), latitude=float(lat))
+                    cache.set(cache_key, loc.model_dump(), ttl=TTL_POI)
+                    return loc
             return None
         except Exception as e:
             print(f"[ERROR] 地理编码失败: {e}")

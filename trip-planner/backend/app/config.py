@@ -22,19 +22,19 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
 
-    # CORS配置 - 使用字符串,在代码中分割
+    # CORS配置 - 使用字符串,在代码中分割（生产建议在 .env 显式指定域名）
     cors_origins: str = "*"
 
-    # 高德地图API配置
-    amap_api_key: str = "AMAP_API_KEY"
+    # 高德地图API配置（严禁非空占位符绕过启动校验）
+    amap_api_key: str = ""
 
     # Unsplash API配置
-    unsplash_access_key: str = "UNSPLASH_ACCESS_KEY"
-    unsplash_secret_key: str = "UNSPLASH_SECRET_KEY"
+    unsplash_access_key: str = ""
+    unsplash_secret_key: str = ""
 
     # LLM配置 (从小米mimo模型)
-    openai_api_key: str = "LLM_API_KEY"
-    openai_base_url: str = "LLM_BASE_URL"
+    openai_api_key: str = ""
+    openai_base_url: str = ""
     openai_model: str = "mimo-v2.5"
 
     # 日志配置

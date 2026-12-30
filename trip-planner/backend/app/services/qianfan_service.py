@@ -60,18 +60,40 @@ class QianfanService:
         return content
 
     def batch_search_ticket_prices(self, attraction_names: list, city: str) -> str:
-        """批量搜索多个景点门票价格（只调用一次API）"""
+        """分批搜索所有景点门票价格（修复原前3个硬截断，接入 24 小时缓存）"""
         if not attraction_names:
             return ""
 
-        names_str = "+".join(attraction_names[:3])
-        query = f"{city} {names_str} 门票价格"
-        results = self.search(query, count=5)
+        from .cache_service import get_cache_service, TTL_TICKET
 
-        if not results:
-            return ""
+        cache = get_cache_service()
+        # 去重并限制上限（最多 12 个景点，按 3 个一组分批检索）
+        cleaned = []
+        seen = set()
+        for n in attraction_names:
+            s = str(n or "").strip()
+            if s and s not in seen:
+                seen.add(s)
+                cleaned.append(s)
+        cleaned = cleaned[:12]
 
-        content = "\n".join([f"{r['title']}: {r['content']}" for r in results])
+        cache_key = f"qianfan:tickets:{city}:{'|'.join(sorted(cleaned))}"
+        cached = cache.get(cache_key)
+        if isinstance(cached, str) and cached:
+            return cached
+
+        all_chunks = []
+        for i in range(0, len(cleaned), 3):
+            batch = cleaned[i:i + 3]
+            names_str = "+".join(batch)
+            query = f"{city} {names_str} 门票价格"
+            results = self.search(query, count=5)
+            for r in results:
+                all_chunks.append(f"{r['title']}: {r['content']}")
+
+        content = "\n".join(all_chunks)
+        if content:
+            cache.set(cache_key, content, ttl=TTL_TICKET)
         return content
 
 

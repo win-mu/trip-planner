@@ -153,15 +153,23 @@ def attraction_search_node(state: TripState) -> dict:
     # 3) 有图的排前面（没图的被"换"到后面）；整批都没图就保持原序走前端占位降级
     unique_attractions.sort(key=lambda a: 0 if a.get("image_url") else 1)
 
-    #降级兜底放内置数据
+    # 降级兜底：动态地理编码目标城市中心坐标（禁止硬编码北京天安门）
     if not unique_attractions:
-        unique_attractions = [{"name": f"{city}景点", "address": f"{city}市",
-                               "location": {"longitude": 116.397128, "latitude": 39.916527},
+        city_center = amap.geocode(city)
+        fallback_loc = (
+            {"longitude": city_center.longitude, "latitude": city_center.latitude}
+            if city_center else {"longitude": 116.397128, "latitude": 39.916527}
+        )
+        unique_attractions = [{"name": f"{city}热门景点", "address": f"{city}市中心",
+                               "location": fallback_loc,
                                "visit_duration": 120, "description": f"{city}著名景点",
-                               "category": "景点", "ticket_price": 60}]
+                               "category": "景点", "ticket_price": 0}]
+
+    travel_days = max(1, int(state.get("travel_days", 3) or 3))
+    pool_limit = max(8, min(travel_days * 4, 24))
 
     return {
-        "attractions": unique_attractions[:8],
+        "attractions": unique_attractions[:pool_limit],
         "search_keywords": keywords,
         "current_step": "weather_query",
         "messages": [AIMessage(content=f"已搜索到 {city} 的 {len(unique_attractions)} 个景点，关键词：{keywords}")]
@@ -169,23 +177,32 @@ def attraction_search_node(state: TripState) -> dict:
 
 
 def weather_query_node(state: TripState) -> dict:
-    """天气查询节点"""
+    """天气查询节点（保留完整预报并与行程日期对齐）"""
     city = state.get("city", "北京")
+    start_date = state.get("start_date", "")
+    end_date = state.get("end_date", "")
 
     amap = get_amap_service()
     weather_list = amap.get_weather(city)
 
-    weather_info = []
-    for w in weather_list[:3]:
-        weather_info.append({
+    all_casts = []
+    for w in weather_list:
+        all_casts.append({
             "date": w.date, "day_weather": w.day_weather,
             "night_weather": w.night_weather, "day_temp": w.day_temp,
             "night_temp": w.night_temp, "wind_direction": w.wind_direction,
             "wind_power": w.wind_power
         })
 
+    # 优先保留落在行程日期区间内的预报；若远期行程超出高德4天预报窗口则保留实时预报供参考
+    if start_date and end_date and all_casts:
+        matched = [w for w in all_casts if start_date <= w["date"] <= end_date]
+        weather_info = matched if matched else all_casts
+    else:
+        weather_info = all_casts
+
     if not weather_info:
-        weather_info = [{"date": state.get("start_date", ""), "day_weather": "晴",
+        weather_info = [{"date": start_date, "day_weather": "晴",
                         "night_weather": "多云", "day_temp": 25, "night_temp": 15}]
 
     return {
@@ -241,8 +258,13 @@ def hotel_search_node(state: TripState) -> dict:
             unique_hotels.append(h)
 
     if not unique_hotels:
+        city_center = amap.geocode(city)
+        fallback_loc = (
+            {"longitude": city_center.longitude, "latitude": city_center.latitude}
+            if city_center else {"longitude": 116.397128, "latitude": 39.916527}
+        )
         unique_hotels = [{"name": f"{city}{accommodation}", "address": f"{city}市中心",
-                           "location": {"longitude": 116.397128, "latitude": 39.916527},
+                           "location": fallback_loc,
                            "type": accommodation}]
 
     # 让LLM估算酒店价格
@@ -681,16 +703,21 @@ def itinerary_generation_node(state: TripState) -> dict:
     attractions = state.get("attractions", [])
     weather_info = state.get("weather_info", [])
     hotels = state.get("hotels", [])
-    budget = state.get("budget", {})
+    budget_level = state.get("budget_level", "舒适")
+    people_count = state.get("people_count", 1)
     free_text = state.get("free_text_input", "")
     feedback = (state.get("feedback") or "").strip()
 
     # 让LLM生成行程
     llm = get_llm()
 
-    attractions_text = "\n".join([f"- {a['name']}（{a['category']}，{a['address']}）" for a in attractions[:6]])
+    pool_n = max(8, min(travel_days * 3, len(attractions)))
+    attractions_text = "\n".join([
+        f"- {a['name']}（{a['category']}，{a['address']}，坐标:{a.get('location',{}).get('longitude','')},{a.get('location',{}).get('latitude','')}）"
+        for a in attractions[:pool_n]
+    ])
     hotels_text = "\n".join([f"- {h['name']}（{h['address']}）" for h in hotels[:3]])
-    weather_text = "\n".join([f"- {w['date']}: {w['day_weather']} {w['day_temp']}°C" for w in weather_info[:3]])
+    weather_text = "\n".join([f"- {w['date']}: {w['day_weather']} {w['day_temp']}°C" for w in weather_info[:5]])
 
     revise_hint = (
         "\n**⚠️ 这是修订版：用户对上一版不满意，必须针对性改进：**\n" + feedback + "\n"
@@ -703,12 +730,14 @@ def itinerary_generation_node(state: TripState) -> dict:
 - 城市：{city}
 - 日期：{start_date} 至 {end_date}
 - 天数：{travel_days}天
+- 出行人数：{people_count}人
+- 预算档位：{budget_level}
 - 交通方式：{transportation}
 - 住宿偏好：{accommodation}
 - 额外要求：{free_text or '无'}
 - 对上一版的不满意：{feedback or '无（首次生成）'}
 
-**搜索到的景点：**
+**搜索到的景点（请尽量按地理位置就近安排在同一天，避免跨城折返）：**
 {attractions_text}
 
 **天气信息：**
@@ -716,9 +745,6 @@ def itinerary_generation_node(state: TripState) -> dict:
 
 **可用酒店：**
 {hotels_text}
-
-**已估算预算：**
-总费用：{budget.get('total', 0)}元
 
 请按以下JSON格式返回行程（只返回JSON，不要其他内容）：
 ```json
@@ -792,10 +818,12 @@ def itinerary_generation_node(state: TripState) -> dict:
 
     except Exception as e:
         logger.error(f"LLM生成行程失败: {e}")
-        # 降级为简单行程
+        # 降级为基于地理聚类的顺路行程
+        from ..services.route_optimizer import constrained_kmeans_days
+        clustered = constrained_kmeans_days(attractions, travel_days)
         days = []
         for i in range(travel_days):
-            day_attractions = attractions[i*2:(i+1)*2] if attractions else []
+            day_attractions = clustered[i] if i < len(clustered) else []
             day_plan = {
                 "date": start_date, "day_index": i, "description": f"第{i+1}天行程",
                 "transportation": transportation, "accommodation": accommodation,
@@ -809,6 +837,34 @@ def itinerary_generation_node(state: TripState) -> dict:
             }
             days.append(day_plan)
         overall_suggestions = f"这是为您规划的{city}{travel_days}日游行程"
+
+    # 空间路径优化：对每日景点执行 2-Opt 顺路排序并标注 indoor/outdoor
+    from ..services.route_optimizer import optimize_itinerary_days
+    optimize_itinerary_days(days, hotel=hotels[0] if hotels else None)
+
+    # 真实餐饮 POI 锚定：检索城市热门餐厅，为午/晚餐补充真实店名、地址与坐标
+    try:
+        amap = get_amap_service()
+        food_kw = (state.get("food_preference") or "特色美食").strip()
+        food_pois = amap.search_poi(f"{food_kw} 餐厅", city) or amap.search_poi("美食", city)
+        if food_pois:
+            f_idx = 0
+            for day in days:
+                for meal in day.get("meals") or []:
+                    if meal.get("type") in ("lunch", "dinner") and f_idx < len(food_pois):
+                        fp = food_pois[f_idx]
+                        f_idx += 1
+                        meal["address"] = fp.address
+                        meal["location"] = {
+                            "longitude": fp.location.longitude,
+                            "latitude": fp.location.latitude,
+                        }
+                        if meal.get("name") in ("午餐推荐", "晚餐推荐", ""):
+                            meal["name"] = fp.name
+                        else:
+                            meal["description"] = f"推荐门店：{fp.name}（{fp.address}）"
+    except Exception as e:
+        logger.warning(f"餐饮 POI 锚定跳过: {e}")
 
     itinerary = {
         "city": city, "start_date": start_date, "end_date": end_date,
@@ -892,65 +948,198 @@ def get_thread_id(session_id: str) -> str:
 
 # ============ 兼容旧接口 ============
 class MultiAgentTripPlanner:
-    """多智能体旅行规划系统 - 兼容旧接口"""
+    """多智能体旅行规划系统（支持并行 Fan-out、SSE 流式推送与局部单日修订）"""
 
     def __init__(self):
         self.graph = trip_graph
 
+    def _build_initial_state(self, request: TripRequest) -> dict:
+        return {
+            "messages": [HumanMessage(content=f"请为我规划{request.city}的旅行")],
+            "current_step": "attraction_search",
+            "city": request.city,
+            "start_date": request.start_date,
+            "end_date": request.end_date,
+            "travel_days": request.travel_days,
+            "transportation": request.transportation,
+            "accommodation": request.accommodation,
+            "preferences": request.preferences or [],
+            "free_text_input": request.free_text_input or "",
+            "feedback": request.feedback or "",
+            "origin": request.origin or "",
+            "people_count": request.people_count or 1,
+            "budget_level": request.budget_level or "舒适",
+            "food_preference": request.food_preference or "",
+            "include_hotel": request.include_hotel if request.include_hotel is not None else True,
+            "include_ticket": request.include_ticket if request.include_ticket is not None else True,
+            "price_type": request.price_type or "总价",
+            "attractions": [],
+            "weather_info": [],
+            "hotels": [],
+            "search_keywords": "",
+            "itinerary": {},
+            "budget": {},
+            "overall_suggestions": "",
+        }
+
+    def plan_trip_stream(self, request: TripRequest):
+        """并行 Fan-out + SSE 流式规划生成器：景点/天气/酒店并发抓取，实时推送各阶段进度"""
+        from concurrent.futures import ThreadPoolExecutor
+
+        state = self._build_initial_state(request)
+        yield {"type": "stage", "step": "parallel_search", "message": f"正在并行检索 {request.city} 的景点、天气与酒店..."}
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_attr = pool.submit(attraction_search_node, dict(state))
+            f_wea = pool.submit(weather_query_node, dict(state))
+            f_hot = pool.submit(hotel_search_node, dict(state))
+
+            attr_res = f_attr.result()
+            state.update({k: v for k, v in attr_res.items() if k != "messages"})
+            yield {"type": "attractions", "count": len(state["attractions"]), "message": f"已匹配 {len(state['attractions'])} 个景点"}
+
+            wea_res = f_wea.result()
+            state.update({k: v for k, v in wea_res.items() if k != "messages"})
+            yield {"type": "weather", "count": len(state["weather_info"]), "message": "天气预报获取完成"}
+
+            hot_res = f_hot.result()
+            state.update({k: v for k, v in hot_res.items() if k != "messages"})
+            yield {"type": "hotels", "count": len(state["hotels"]), "message": f"已匹配 {len(state['hotels'])} 家酒店"}
+
+        yield {"type": "stage", "step": "itinerary", "message": "正在编排每日行程并优化顺路动线..."}
+        itin_res = itinerary_generation_node(state)
+        state.update({k: v for k, v in itin_res.items() if k != "messages"})
+        yield {"type": "itinerary", "days": len((state.get("itinerary") or {}).get("days") or []), "message": "每日行程编排完成"}
+
+        yield {"type": "stage", "step": "budget", "message": "正在核实门票价格并核算预算明细..."}
+        bud_res = budget_estimation_node(state)
+        state.update({k: v for k, v in bud_res.items() if k != "messages"})
+
+        itinerary = state.get("itinerary") or {}
+        plan = TripPlan(**itinerary) if itinerary else self._create_fallback_plan(request)
+        yield {"type": "done", "data": plan.model_dump(), "message": "旅行计划生成完成"}
+
     def plan_trip(self, request: TripRequest) -> TripPlan:
-        """使用多智能体协作生成旅行计划"""
+        """使用并行多智能体协作生成旅行计划（兼容原同步接口）"""
         try:
-            print(f"\n{'='*60}")
-            print(f"开始多智能体协作规划旅行...")
-            print(f"目的地: {request.city}")
-            print(f"日期: {request.start_date} 至 {request.end_date}")
-            print(f"{'='*60}\n")
-
-            initial_state = {
-                "messages": [HumanMessage(content=f"请为我规划{request.city}的旅行")],
-                "current_step": "attraction_search",
-                "city": request.city,
-                "start_date": request.start_date,
-                "end_date": request.end_date,
-                "travel_days": request.travel_days,
-                "transportation": request.transportation,
-                "accommodation": request.accommodation,
-                "preferences": request.preferences or [],
-                "free_text_input": request.free_text_input or "",
-                "feedback": request.feedback or "",
-                # 预算相关
-                "origin": request.origin or "",
-                "people_count": request.people_count or 1,
-                "budget_level": request.budget_level or "舒适",
-                "food_preference": request.food_preference or "",
-                "include_hotel": request.include_hotel if request.include_hotel is not None else True,
-                "include_ticket": request.include_ticket if request.include_ticket is not None else True,
-                "price_type": request.price_type or "总价",
-                # 搜索结果
-                "attractions": [],
-                "weather_info": [],
-                "hotels": [],
-                "search_keywords": "",
-                # 最终结果
-                "itinerary": {},
-                "budget": {},
-                "overall_suggestions": ""
-            }
-
-            config = {"configurable": {"thread_id": get_thread_id(request.city)}}
-            result = self.graph.invoke(initial_state, config=config)
-
-            itinerary = result.get("itinerary", {})
-            if itinerary:
-                return TripPlan(**itinerary)
-
+            final_data = None
+            for ev in self.plan_trip_stream(request):
+                if ev.get("type") == "done":
+                    final_data = ev.get("data")
+            if final_data:
+                return TripPlan(**final_data)
             return self._create_fallback_plan(request)
-
         except Exception as e:
-            print(f"生成旅行计划失败: {str(e)}")
-            import traceback
-            traceback.print_exc()
+            logger.exception("生成旅行计划失败: %s", e)
             return self._create_fallback_plan(request)
+
+    def patch_day(self, plan_dict: dict, day_index: int, instruction: str) -> TripPlan:
+        """局部对话式修订：仅修改指定某一天，保留其余天数不动，自动重排顺路动线"""
+        import copy
+        from ..services.route_optimizer import optimize_itinerary_days
+
+        plan = copy.deepcopy(plan_dict)
+        days = plan.get("days") or []
+        if day_index < 0 or day_index >= len(days):
+            raise ValueError(f"day_index 超出范围: {day_index}")
+
+        city = plan.get("city", "")
+        target_day = days[day_index]
+        amap = get_amap_service()
+        llm = get_llm()
+
+        kw_prompt = f"用户想修改{city}第{day_index + 1}天行程，要求：{instruction}。请给出1-2个高德地图搜索关键词（逗号分隔），只返回关键词："
+        try:
+            kw = llm.invoke([HumanMessage(content=kw_prompt)]).content.strip()
+        except Exception:
+            kw = instruction[:12]
+
+        candidates = []
+        seen = set()
+        for k in kw.split(","):
+            k = k.strip()
+            if not k:
+                continue
+            for poi in (amap.search_poi(k, city) or [])[:4]:
+                if poi.name in seen:
+                    continue
+                seen.add(poi.name)
+                photos = amap.get_poi_photos(poi.id)
+                candidates.append({
+                    "name": poi.name, "address": poi.address,
+                    "location": {"longitude": poi.location.longitude, "latitude": poi.location.latitude},
+                    "visit_duration": 120, "description": poi.name,
+                    "category": poi.type, "ticket_price": 0, "poi_id": poi.id,
+                    "image_url": photos[0] if photos else "",
+                })
+
+        existing_map = {a.get("name"): a for a in (target_day.get("attractions") or []) if a.get("name")}
+        cand_map = {c["name"]: c for c in candidates}
+        merged_pool = {**existing_map, **cand_map}
+
+        patch_prompt = f"""你是旅行规划师。请仅修改{city}第{day_index + 1}天（{target_day.get('date','')}）的行程。
+用户修改要求：{instruction}
+原当日景点：{list(existing_map.keys())}
+新搜到的候选景点：{list(cand_map.keys())}
+
+请只返回该天更新后的 JSON（不要其他文字）：
+{{"description": "当日概述", "attractions": ["景点1", "景点2"], "meals": {{"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}}}}"""
+
+        resp_text = llm.invoke([HumanMessage(content=patch_prompt)]).content.strip()
+        if "```json" in resp_text:
+            resp_text = resp_text.split("```json")[1].split("```")[0].strip()
+        elif "```" in resp_text:
+            resp_text = resp_text.split("```")[1].split("```")[0].strip()
+        patched = json.loads(resp_text)
+
+        new_attrs = []
+        for nm in patched.get("attractions") or []:
+            hit = _lookup_by_name(nm, merged_pool)
+            if hit:
+                new_attrs.append(hit)
+        if new_attrs:
+            target_day["attractions"] = new_attrs
+        if patched.get("description"):
+            target_day["description"] = patched["description"]
+        m_in = patched.get("meals") or {}
+        if m_in:
+            target_day["meals"] = [
+                {"type": "breakfast", "name": m_in.get("breakfast", "早餐推荐"), "estimated_cost": 30},
+                {"type": "lunch", "name": m_in.get("lunch", "午餐推荐"), "estimated_cost": 50},
+                {"type": "dinner", "name": m_in.get("dinner", "晚餐推荐"), "estimated_cost": 80},
+            ]
+
+        optimize_itinerary_days([target_day], hotel=target_day.get("hotel"))
+        days[day_index] = target_day
+        plan["days"] = days
+
+        # 局部修订后同步重算门票与餐饮汇总，保持总预算与每日明细一致
+        budget = plan.get("budget")
+        if isinstance(budget, dict):
+            total_attractions = 0
+            total_meals = 0
+            for d in days:
+                for a in (d.get("attractions") or []):
+                    try:
+                        total_attractions += int(a.get("ticket_price") or 0)
+                    except (TypeError, ValueError):
+                        pass
+                for m in (d.get("meals") or []):
+                    try:
+                        total_meals += int(m.get("estimated_cost") or 0)
+                    except (TypeError, ValueError):
+                        pass
+            budget["total_attractions"] = total_attractions
+            budget["total_meals"] = total_meals
+            total_hotels = int(budget.get("total_hotels") or 0)
+            total_trans = int(budget.get("total_transportation") or 0)
+            total_cost = total_attractions + total_meals + total_hotels + total_trans
+            budget["total"] = total_cost
+            people = max(1, int(budget.get("people_count") or 1))
+            budget["per_person_cost"] = int(round(total_cost / people))
+            plan["budget"] = budget
+
+        return TripPlan(**plan)
 
     def _create_fallback_plan(self, request: TripRequest) -> TripPlan:
         """创建备用计划"""

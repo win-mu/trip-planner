@@ -23,7 +23,7 @@ class POIDetailResponse(BaseModel):
     summary="获取POI详情",
     description="根据POI ID获取详细信息,包括图片"
 )
-async def get_poi_detail(poi_id: str, auth: dict = Depends(current_auth)):
+def get_poi_detail(poi_id: str, auth: dict = Depends(current_auth)):
     """
     获取POI详情
     
@@ -58,7 +58,7 @@ async def get_poi_detail(poi_id: str, auth: dict = Depends(current_auth)):
     summary="搜索POI",
     description="根据关键词搜索POI"
 )
-async def search_poi(keywords: str, city: str = "北京", auth: dict = Depends(current_auth)):
+def search_poi(keywords: str, city: str = "北京", auth: dict = Depends(current_auth)):
     """
     搜索POI
 
@@ -92,7 +92,7 @@ async def search_poi(keywords: str, city: str = "北京", auth: dict = Depends(c
     summary="获取景点图片",
     description="根据景点名称搜索配图（360图片，免Key）"
 )
-async def get_attraction_photo(name: str, auth: dict = Depends(current_auth)):
+def get_attraction_photo(name: str, auth: dict = Depends(current_auth)):
     """
     获取景点图片
 
