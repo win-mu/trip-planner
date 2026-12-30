@@ -1,0 +1,16 @@
+.idea/
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+_tmp_*
+
+# 独立草稿项目
+project/
+
+# 门户大体积媒体与历史备份文件
+portal/**/*.mp4
+portal/*.mp4
+portal/**/*.webp
+portal/*.webp
+portal/*.bak_*
