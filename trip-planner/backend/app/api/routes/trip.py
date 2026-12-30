@@ -2,9 +2,10 @@
 
 import json
 import logging
+import os
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -211,6 +212,40 @@ def view_shared_trip(token: str):
     if not rec:
         raise HTTPException(status_code=404, detail="分享链接无效或已失效")
     return {"success": True, "data": rec}
+
+
+@router.post("/asr", summary="可选云端语音转文字（兼容 OpenAI /audio/transcriptions）")
+async def trip_speech_to_text(
+    file: UploadFile = File(...),
+    auth: dict = Depends(current_auth),
+):
+    import httpx
+
+    api_key = (os.getenv("ASR_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="未配置云端 ASR_API_KEY，请使用浏览器原生语音识别或配置密钥")
+    base_url = (os.getenv("ASR_BASE_URL") or "https://api.siliconflow.cn/v1").rstrip("/")
+    model = (os.getenv("ASR_MODEL") or "FunAudioLLM/SenseVoiceSmall").strip()
+    audio_bytes = await file.read()
+    if not audio_bytes or len(audio_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="音频为空或超过 10MB 限制")
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{base_url}/audio/transcriptions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                data={"model": model},
+                files={"file": (file.filename or "audio.webm", audio_bytes, file.content_type or "audio/webm")},
+            )
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"ASR 服务返回 {resp.status_code}")
+        data = resp.json()
+        return {"success": True, "text": (data.get("text") or "").strip()}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Trip ASR 转写失败")
+        raise HTTPException(status_code=502, detail=f"语音识别失败: {e}")
 
 
 @router.get(

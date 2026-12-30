@@ -255,5 +255,18 @@ export function buildAmapNavUrl(name: string, lng?: number, lat?: number): strin
   return `https://uri.amap.com/marker?position=${lng},${lat}&name=${encodeURIComponent(name || '目的地')}&coordinate=gaode&callnative=1`
 }
 
+/**
+ * 可选云端语音转文字（兼容 OpenAI /audio/transcriptions）
+ */
+export async function transcribeTripAudio(blob: Blob, filename = 'voice.webm'): Promise<string> {
+  const fd = new FormData()
+  fd.append('file', blob, filename)
+  const response = await apiClient.post<{ success: boolean; text?: string }>('/api/trip/asr', fd, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 30000,
+  })
+  return (response.data?.text || '').trim()
+}
+
 export default apiClient
 

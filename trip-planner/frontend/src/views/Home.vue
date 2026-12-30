@@ -256,9 +256,21 @@
 
         <!-- 第四步:额外要求 -->
         <div class="form-section">
-          <div class="section-header">
-            <span class="section-icon">💬</span>
-            <span class="section-title">额外要求</span>
+          <div class="section-header" style="justify-content: space-between;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="section-icon">💬</span>
+              <span class="section-title">额外要求</span>
+            </div>
+            <a-button
+              size="small"
+              :type="voiceRecording ? 'primary' : 'default'"
+              :danger="voiceRecording"
+              :loading="voiceTranscribing"
+              class="trip-voice-btn"
+              @click="toggleTripVoice"
+            >
+              {{ voiceRecording ? '⏹ 停止语音' : '🎙️ 语音说需求' }}
+            </a-button>
           </div>
 
           <a-form-item name="free_text_input">
@@ -388,7 +400,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { generateTripPlan, generateTripPlanStream, type TripStreamEvent } from '@/services/api'
+import { generateTripPlan, generateTripPlanStream, transcribeTripAudio, type TripStreamEvent } from '@/services/api'
 import { generateTripId } from '@/services/history'
 import type { TripFormData } from '@/types'
 import type { Dayjs } from 'dayjs'
@@ -397,6 +409,117 @@ const router = useRouter()
 const loading = ref(false)
 const loadingProgress = ref(0)
 const loadingStatus = ref('')
+const voiceRecording = ref(false)
+const voiceTranscribing = ref(false)
+let tripSpeechRec: any = null
+let tripMediaRecorder: MediaRecorder | null = null
+let tripMediaChunks: Blob[] = []
+
+const applyVoiceTranscript = (text: string) => {
+  const clean = text.trim()
+  if (!clean) return
+  formData.free_text_input = formData.free_text_input
+    ? `${formData.free_text_input} ${clean}`
+    : clean
+  // 若目的地为空且语音中提到“去XX”，顺手自动填充城市
+  if (!formData.city.trim()) {
+    const m = clean.match(/(?:去|到|游)([\u4e00-\u9fa5]{2,5})(?:玩|旅游|旅行|出差|逛|待|\d|三|两|四|五|一|周|，|。|$)/)
+    if (m && m[1]) {
+      formData.city = m[1]
+    }
+  }
+}
+
+const stopTripVoice = () => {
+  if (tripSpeechRec) {
+    try { tripSpeechRec.stop() } catch { /* ignore */ }
+    tripSpeechRec = null
+  }
+  if (tripMediaRecorder && tripMediaRecorder.state !== 'inactive') {
+    try { tripMediaRecorder.stop() } catch { /* ignore */ }
+  }
+  voiceRecording.value = false
+}
+
+const toggleTripVoice = async () => {
+  if (voiceRecording.value) {
+    stopTripVoice()
+    return
+  }
+  const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+  if (SpeechRec) {
+    try {
+      const rec = new SpeechRec()
+      rec.lang = 'zh-CN'
+      rec.interimResults = false
+      rec.continuous = false
+      rec.onstart = () => { voiceRecording.value = true }
+      rec.onresult = (ev: any) => {
+        let txt = ''
+        for (let i = 0; i < ev.results.length; i++) {
+          txt += ev.results[i][0]?.transcript || ''
+        }
+        if (txt.trim()) {
+          applyVoiceTranscript(txt)
+          message.success('语音已填入旅行需求')
+        }
+      }
+      rec.onerror = (ev: any) => {
+        voiceRecording.value = false
+        tripSpeechRec = null
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          message.warning('未获得麦克风权限（HTTPS 域名启用后可完整使用语音输入）')
+        } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+          message.warning(`语音识别中断：${ev.error}`)
+        }
+      }
+      rec.onend = () => {
+        voiceRecording.value = false
+        tripSpeechRec = null
+      }
+      tripSpeechRec = rec
+      rec.start()
+      return
+    } catch {
+      tripSpeechRec = null
+    }
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    message.warning('当前浏览器或 HTTP 环境暂不支持麦克风，待 HTTPS 域名启用后即可使用语音输入')
+    return
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    tripMediaChunks = []
+    tripMediaRecorder = new MediaRecorder(stream)
+    tripMediaRecorder.ondataavailable = (ev) => { if (ev.data?.size) tripMediaChunks.push(ev.data) }
+    tripMediaRecorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop())
+      voiceRecording.value = false
+      const blob = new Blob(tripMediaChunks, { type: tripMediaRecorder?.mimeType || 'audio/webm' })
+      tripMediaRecorder = null
+      if (!blob.size) return
+      voiceTranscribing.value = true
+      try {
+        const text = await transcribeTripAudio(blob)
+        if (text) {
+          applyVoiceTranscript(text)
+          message.success('语音识别完成')
+        }
+      } catch (e: any) {
+        message.warning(e?.response?.data?.detail || e?.message || '语音识别失败')
+      } finally {
+        voiceTranscribing.value = false
+      }
+    }
+    tripMediaRecorder.start()
+    voiceRecording.value = true
+    message.info('正在录音，说完再次点击停止')
+  } catch {
+    message.warning('无法启动麦克风，请检查权限或在 HTTPS 环境下使用')
+  }
+}
 
 type TripFormState = Omit<
   TripFormData,
