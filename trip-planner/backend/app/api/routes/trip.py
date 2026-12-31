@@ -137,23 +137,27 @@ def patch_trip_day(req: PatchDayRequest, http_request: Request,
 
 @router.post("/export/ics", summary="导出 RFC 5545 标准日历 (.ics)")
 def export_ics(req: ExportPlanRequest, auth: dict = Depends(current_auth)):
+    from urllib.parse import quote
     content = export_trip_to_ics(req.plan)
     city = str(req.plan.get("city") or "trip").replace(" ", "_")
+    encoded = quote(f"trip_{city}.ics")
     return Response(
         content=content.encode("utf-8"),
         media_type="text/calendar; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="trip_{city}.ics"'},
+        headers={"Content-Disposition": f"attachment; filename=\"trip.ics\"; filename*=UTF-8''{encoded}"},
     )
 
 
 @router.post("/export/markdown", summary="导出 Markdown 行程文档")
 def export_markdown(req: ExportPlanRequest, auth: dict = Depends(current_auth)):
+    from urllib.parse import quote
     content = export_trip_to_markdown(req.plan)
     city = str(req.plan.get("city") or "trip").replace(" ", "_")
+    encoded = quote(f"trip_{city}.md")
     return Response(
         content=content.encode("utf-8"),
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="trip_{city}.md"'},
+        headers={"Content-Disposition": f"attachment; filename=\"trip.md\"; filename*=UTF-8''{encoded}"},
     )
 
 
