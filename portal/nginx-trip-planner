@@ -6,6 +6,24 @@ server {
 
     include /etc/nginx/snippets/security-headers.conf;
 
+    # 全站统一黑曜暖金图标（消除 /favicon.ico 404 刷屏）
+    location = /favicon.ico {
+        root /var/www/portal;
+        try_files /favicon.svg =204;
+        default_type image/svg+xml;
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800";
+        access_log off;
+        log_not_found off;
+    }
+
+    # 静音丢弃常见恶意扫描探针（.php/.asp/.jsp/.msi/.env）
+    location ~* \.(php|asp|aspx|jsp|msi|env|git)$ {
+        access_log off;
+        log_not_found off;
+        return 444;
+    }
+
     # 登录页
     location = / {
         root /var/www/portal;
