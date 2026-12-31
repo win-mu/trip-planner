@@ -87,10 +87,9 @@
       </p>
     </div>
 
-    <!-- 本地保存说明 -->
+    <!-- 保存与同步说明 -->
     <div v-if="tripPlan && !fromHistory" class="local-save-note">
-      💾 未确认前记录仅本次登录有效；点页面下方「确认行程」后，可下载到本地并保存到<b>当前设备的浏览器</b>（不上传服务器，手机和电脑各自独立）
-      · 清除浏览器数据会丢失，重要行程请导出备份
+      💾 未确认前记录仅本次登录有效；点页面下方「确认行程」后可保存到本地，并可在「我的行程」一键「☁️ 存云端」实现跨设备同步与只读分享
     </div>
     <div v-else-if="tripPlan && fromHistory" class="local-save-note from-history-note">
       🗂️ 正在查看「我的行程」中保存的历史记录；如需管理或新建，可前往<b>我的行程</b>或<b>新行程</b>
@@ -336,6 +335,12 @@
                 <span v-if="tripPlan.budget.price_type" class="budget-price-type">
                   💱 {{ tripPlan.budget.price_type }}计价
                 </span>
+              </div>
+              <div
+                v-if="(tripPlan.budget as any).breakdown_note"
+                style="margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(16,185,129,0.08);font-size:12px;color:#475569;line-height:1.5;"
+              >
+                📋 {{ (tripPlan.budget as any).breakdown_note }}
               </div>
             </a-card>
             </div>

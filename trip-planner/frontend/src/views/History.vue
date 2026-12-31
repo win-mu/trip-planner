@@ -12,7 +12,7 @@
         <div class="header-text">
           <h1 class="history-title">🕘 我的行程历史</h1>
           <p class="history-sub">
-            保存在当前设备的浏览器本地，不上传服务器。换设备可用「导出 / 导入」迁移。
+            支持本地快速保存与「☁️ 存云端」跨设备同步，也支持一键只读分享与 JSON 导入导出。
           </p>
         </div>
         <div class="history-actions">

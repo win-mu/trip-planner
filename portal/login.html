@@ -6,8 +6,9 @@
 <meta name="theme-color" content="#090707">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="WinMu AI 智能项目平台：NL2SQL 智能数据查询（MySQL + Excel/CSV 零建库分析）与多智能体旅行规划工作台">
 <link rel="manifest" href="/manifest.json">
-<title>项目平台</title>
+<title>WinMu AI · 智能项目平台</title>
 <style>
 :root {
   --bg-base: #090707;
@@ -469,9 +470,10 @@ body.stage-ready .bg-ctrl { display: inline-flex; }
         <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="honeypot">
 
         <button type="submit" class="btn" id="btnSubmit">登 录</button>
+        <button type="button" class="btn" id="btnDemo" onclick="demoLogin()" style="margin-top:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(251,191,36,0.45);color:#fde68a;box-shadow:none;">✨ 一键体验（演示账号）</button>
       </form>
 
-      <p class="hint" id="hint">演示账号：demo / demo123456（低权限、每日限额）· 没有账号点上方「注册」</p>
+      <p class="hint" id="hint">免注册可直接点上方「一键体验」· 创建独立数据空间请点顶部「注册」</p>
     </div>
 
     <!-- 维修中（开关打开时替换登录/注册区域） -->
@@ -517,9 +519,9 @@ function switchMode(m) {
     startTick();
     setHint('注册成功自动登录 · 各账户历史/数据源互相隔离');
   } else {
-    $('username').value = 'demo';
+    $('username').value = '';
     $('btnSubmit').textContent = '登 录';
-    setHint('演示账号：demo / demo123456（低权限、每日限额）· 没有账号点上方「注册」');
+    setHint('免注册可直接点上方「一键体验」· 创建独立数据空间请点顶部「注册」');
   }
 }
 
@@ -559,6 +561,32 @@ function startTick() {
 function stopTick() {
   if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
   $('btnSubmit').disabled = false;
+}
+
+async function demoLogin() {
+  const btn = $('btnDemo');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '正在进入演示空间…';
+  try {
+    const resp = await fetch('/api/auth/demo', { method: 'POST' });
+    const data = await resp.json();
+    if (resp.ok && data.access_token) {
+      localStorage.setItem('nl2sql_token', data.access_token);
+      localStorage.setItem('nl2sql_user', data.username || 'demo');
+      localStorage.setItem('nl2sql_role', data.role || 'demo');
+      window.location.href = '/portal';
+    } else {
+      setHint(data.detail || '一键体验暂不可用，请注册账号登录', true);
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  } catch (err) {
+    setHint('网络错误，请稍后重试', true);
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
 }
 
 async function submitForm(e) {

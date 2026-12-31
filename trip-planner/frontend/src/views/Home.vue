@@ -8,7 +8,7 @@
           <h1 class="page-title">规划下一趟<span class="title-mark">旅程</span></h1>
           <p class="page-subtitle">填好目的地与偏好，AI 帮你安排景点、酒店、餐饮与预算</p>
         </div>
-        <div class="header-chip"><span class="chip-dot"></span> 本地保存 · 不上传服务器</div>
+        <div class="header-chip"><span class="chip-dot"></span> 支持本地保存 · 云端跨设备同步</div>
       </header>
 
       <div class="home-grid">
@@ -68,6 +68,7 @@
                   size="large"
                   class="custom-input"
                   placeholder="选择日期"
+                  @change="markTouched('dates')"
                 />
               </a-form-item>
             </a-col>
@@ -82,6 +83,7 @@
                   size="large"
                   class="custom-input"
                   placeholder="选择日期"
+                  @change="markTouched('dates')"
                 />
               </a-form-item>
             </a-col>
@@ -415,6 +417,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
+message.config({ top: '68px', maxCount: 2 })
 import { generateTripPlan, generateTripPlanStream, transcribeTripAudio, type TripStreamEvent } from '@/services/api'
 import { startWavRecording, type WavRecorderSession } from '@/services/wavRecorder'
 import { generateTripId } from '@/services/history'
@@ -513,18 +516,20 @@ const applyVoiceTranscript = (text: string, mode: 'autofill' | 'extra') => {
     if (dm) parsedDays = cnNumToInt(dm[1])
   }
 
-  if (parsedStart && !formData.start_date) {
-    formData.start_date = parsedStart
-    filled.push(`出发:${parsedStart.format('MM-DD')}`)
-  }
-  if (parsedDays >= 1 && parsedDays <= 30 && !formData.end_date) {
-    const baseStart = formData.start_date || dayjs().add(1, 'day')
-    if (!formData.start_date) formData.start_date = baseStart
-    formData.end_date = baseStart.add(parsedDays - 1, 'day')
-    formData.travel_days = parsedDays
-    filled.push(`${parsedDays}天`)
-  } else if (parsedStart && !formData.end_date && formData.travel_days >= 1) {
-    formData.end_date = (formData.start_date || parsedStart).add(formData.travel_days - 1, 'day')
+  if (!userTouched.dates) {
+    if (parsedStart) {
+      formData.start_date = parsedStart
+      filled.push(`出发:${parsedStart.format('MM-DD')}`)
+    }
+    if (parsedDays >= 1 && parsedDays <= 30) {
+      const baseStart = parsedStart || formData.start_date || dayjs().add(1, 'day')
+      formData.start_date = baseStart
+      formData.end_date = baseStart.add(parsedDays - 1, 'day')
+      formData.travel_days = parsedDays
+      filled.push(`${parsedDays}天`)
+    } else if (parsedStart && formData.travel_days >= 1) {
+      formData.end_date = parsedStart.add(formData.travel_days - 1, 'day')
+    }
   }
 
   // 4) 出行人数（用户未手动修改才填）
@@ -739,9 +744,9 @@ type TripFormState = Omit<
 
 const formData = reactive<TripFormState>({
   city: '',
-  start_date: null,
-  end_date: null,
-  travel_days: 1,
+  start_date: dayjs().add(1, 'day'),
+  end_date: dayjs().add(3, 'day'),
+  travel_days: 3,
   transportation: '公共交通',
   accommodation: '经济型酒店',
   preferences: [],
