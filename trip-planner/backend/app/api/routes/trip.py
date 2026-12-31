@@ -172,14 +172,17 @@ def list_cloud_trips(auth: dict = Depends(current_auth)):
 @router.post("/trips", summary="保存/更新行程到云端")
 def save_cloud_trip(req: SaveCloudTripRequest, auth: dict = Depends(current_auth)):
     store = get_trip_store()
-    saved = store.save_trip(
-        owner=auth["username"],
-        plan=req.plan,
-        request_data=req.request,
-        title=req.title,
-        trip_id=req.trip_id,
-        note=req.note,
-    )
+    try:
+        saved = store.save_trip(
+            owner=auth["username"],
+            plan=req.plan,
+            request_data=req.request,
+            title=req.title,
+            trip_id=req.trip_id,
+            note=req.note,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     return {"success": True, "data": saved}
 
 

@@ -51,6 +51,7 @@ class StubAgent:
 
 @pytest.fixture()
 def client(monkeypatch):
+    monkeypatch.setattr("app.services.auth._resolve_shared_user_db", lambda: None)
     monkeypatch.setattr("app.api.routes.trip.get_trip_planner_agent",
                         lambda: StubAgent())
     monkeypatch.setattr("app.api.routes.poi.webimage_search",

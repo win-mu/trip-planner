@@ -82,12 +82,14 @@ class TripStore:
 
         with self._conn() as conn:
             if trip_id:
-                row = conn.execute(
-                    "SELECT version, share_token FROM saved_trips WHERE id=? AND owner=?",
-                    (trip_id, owner),
+                existing = conn.execute(
+                    "SELECT owner, version, share_token FROM saved_trips WHERE id=?",
+                    (trip_id,),
                 ).fetchone()
-                if row:
-                    new_ver = int(row[0]) + 1
+                if existing:
+                    if existing[0] != owner:
+                        raise PermissionError("无权修改他人行程")
+                    new_ver = int(existing[1]) + 1
                     conn.execute(
                         "UPDATE saved_trips SET title=?, city=?, start_date=?, end_date=?, "
                         "request_json=COALESCE(?, request_json), plan_json=?, version=?, updated_at=? "
@@ -104,7 +106,7 @@ class TripStore:
                         "id": trip_id,
                         "title": trip_title,
                         "version": new_ver,
-                        "share_token": row[1],
+                        "share_token": existing[2],
                         "updated_at": now,
                     }
 

@@ -17,6 +17,7 @@ from ..services.llm_service import get_llm
 from ..services.amap_service import get_amap_service
 from ..services.qianfan_service import get_qianfan_service
 from ..services.webimage_service import get_photo_url as webimage_search
+from ..services.budget_calculator import reconcile_budget, calibrate_hotel_nightly_price
 from ..models.schemas import TripRequest, TripPlan, DayPlan, Attraction, Meal, WeatherInfo, Location, Hotel
 from ..config import get_settings
 
@@ -121,24 +122,27 @@ def attraction_search_node(state: TripState) -> dict:
             seen.add(a["name"])
             unique_attractions.append(a)
 
-    # --- 选点策略：优先有图的景点 ---
-    # 1) 高德没图的，用360图搜补一次
+    # --- 选点策略：强优先有图的景点（多源补图 + 按天数动态扩池） ---
+    travel_days = max(1, int(state.get("travel_days", 3) or 3))
+    target_with_img = max(6, min(travel_days * 2 + 2, 14))
+
+    # 1) 高德没图的，用多源图搜（360 -> Bing -> 百度，带城市名）补一次
     for a in unique_attractions:
         if not a.get("image_url"):
-            a["image_url"] = webimage_search(a.get("name", "")) or ""
+            a["image_url"] = webimage_search(a.get("name", ""), city=city) or ""
 
-    # 2) 有图的还不够 → 追加一轮通用关键词扩大候选池，再补图
+    # 2) 有图的还不够行程所需 → 追加多组通用关键词扩大候选池，优先补足有图景点
     with_img = [a for a in unique_attractions if a.get("image_url")]
-    if len(with_img) < 4:
-        for kw in (f"{city}著名景点", f"{city}旅游"):
-            if len(with_img) >= 6:
+    if len(with_img) < target_with_img:
+        for kw in (f"{city}著名景点", f"{city}必去景点", f"{city}地标", f"{city}旅游"):
+            if len(with_img) >= target_with_img:
                 break
-            for poi in (amap.search_poi(kw, city) or [])[:4]:
+            for poi in (amap.search_poi(kw, city) or [])[:5]:
                 if poi.name in seen:
                     continue
                 seen.add(poi.name)
                 photos = amap.get_poi_photos(poi.id)
-                img = photos[0] if photos else (webimage_search(poi.name) or "")
+                img = photos[0] if photos else (webimage_search(poi.name, city=city) or "")
                 cand = {
                     "name": poi.name, "address": poi.address,
                     "location": {"longitude": poi.location.longitude, "latitude": poi.location.latitude},
@@ -149,9 +153,14 @@ def attraction_search_node(state: TripState) -> dict:
                 unique_attractions.append(cand)
                 if img:
                     with_img.append(cand)
+                    if len(with_img) >= target_with_img:
+                        break
 
-    # 3) 有图的排前面（没图的被"换"到后面）；整批都没图就保持原序走前端占位降级
+    # 3) 有图的排前面；当有图景点已经足够支撑整段行程时，优先只保留有图景点，无图景点仅在数量不足时补位
     unique_attractions.sort(key=lambda a: 0 if a.get("image_url") else 1)
+    min_needed = max(4, travel_days * 2)
+    if len(with_img) >= min_needed:
+        unique_attractions = with_img
 
     # 降级兜底：动态地理编码目标城市中心坐标（禁止硬编码北京天安门）
     if not unique_attractions:
@@ -163,9 +172,9 @@ def attraction_search_node(state: TripState) -> dict:
         unique_attractions = [{"name": f"{city}热门景点", "address": f"{city}市中心",
                                "location": fallback_loc,
                                "visit_duration": 120, "description": f"{city}著名景点",
-                               "category": "景点", "ticket_price": 0}]
+                               "category": "景点", "ticket_price": 0,
+                               "image_url": webimage_search(f"{city}景点", city=city) or ""}]
 
-    travel_days = max(1, int(state.get("travel_days", 3) or 3))
     pool_limit = max(8, min(travel_days * 4, 24))
 
     return {
@@ -316,6 +325,11 @@ def hotel_search_node(state: TripState) -> dict:
         for h in unique_hotels:
             h["price_range"] = "200-400元"
             h["estimated_cost"] = 300
+
+    # 结合城市消费系数与档位校准酒店每晚单价，防止 LLM 给出离谱价格
+    budget_level = state.get("budget_level", "舒适")
+    for h in unique_hotels:
+        calibrate_hotel_nightly_price(h, city, budget_level, accommodation)
 
     return {
         "hotels": unique_hotels[:4],
@@ -662,24 +676,22 @@ def budget_estimation_node(state: TripState) -> dict:
             if nm not in resolved:
                 resolved[nm] = {"name": nm, "price": price, "ticket_type": tt}
 
-    # 门票预算按景点实际门票单价 × 人数重新计算，不再直接信任 LLM 给出的 total_attractions
-    calc_attractions = (
-        sum(item["price"] for item in resolved.values()) * people_count
-        if include_ticket else 0
+    # ========== 确定性核算与明细对账（酒店/每日三餐/当地交通/门票/总计 100% 一致） ==========
+    budget = reconcile_budget(
+        itinerary,
+        city=city,
+        travel_days=travel_days,
+        people_count=people_count,
+        budget_level=budget_level,
+        transportation=transportation,
+        accommodation=accommodation,
+        food_preference=food_preference,
+        include_hotel=include_hotel,
+        include_ticket=include_ticket,
+        price_type=price_type,
+        ticket_details=list(resolved.values()),
+        hotels=hotels,
     )
-    budget["ticket_details"] = list(resolved.values())
-    budget["total_attractions"] = calc_attractions
-    total_hotels = int(budget.get("total_hotels") or 0)
-    total_meals = int(budget.get("total_meals") or 0)
-    total_transportation = int(budget.get("total_transportation") or 0)
-    total_cost = calc_attractions + total_hotels + total_meals + total_transportation
-    budget["total_hotels"] = total_hotels
-    budget["total_meals"] = total_meals
-    budget["total_transportation"] = total_transportation
-    budget["total"] = total_cost
-    budget["per_person_cost"] = total_cost // max(people_count, 1)
-    budget["display_cost"] = budget["per_person_cost"] if price_type == "人均" else total_cost
-    budget["price_type"] = price_type
 
     # 把预算写入行程
     itinerary["budget"] = budget
@@ -713,7 +725,7 @@ def itinerary_generation_node(state: TripState) -> dict:
 
     pool_n = max(8, min(travel_days * 3, len(attractions)))
     attractions_text = "\n".join([
-        f"- {a['name']}（{a['category']}，{a['address']}，坐标:{a.get('location',{}).get('longitude','')},{a.get('location',{}).get('latitude','')}）"
+        f"- {a['name']}{' [有实景图·优先]' if a.get('image_url') else ''}（{a['category']}，{a['address']}，坐标:{a.get('location',{}).get('longitude','')},{a.get('location',{}).get('latitude','')}）"
         for a in attractions[:pool_n]
     ])
     hotels_text = "\n".join([f"- {h['name']}（{h['address']}）" for h in hotels[:3]])
@@ -841,6 +853,12 @@ def itinerary_generation_node(state: TripState) -> dict:
     # 空间路径优化：对每日景点执行 2-Opt 顺路排序并标注 indoor/outdoor
     from ..services.route_optimizer import optimize_itinerary_days
     optimize_itinerary_days(days, hotel=hotels[0] if hotels else None)
+
+    # 最终兜底补图：若入选景点仍缺图片，带城市名再做一次多源补图
+    for day in days:
+        for attr in day.get("attractions") or []:
+            if not attr.get("image_url") and attr.get("name"):
+                attr["image_url"] = webimage_search(attr["name"], city=city) or ""
 
     # 真实餐饮 POI 锚定：检索城市热门餐厅，为午/晚餐补充真实店名、地址与坐标
     try:

@@ -90,21 +90,22 @@ def search_poi(keywords: str, city: str = "北京", auth: dict = Depends(current
 @router.get(
     "/photo",
     summary="获取景点图片",
-    description="根据景点名称搜索配图（360图片，免Key）"
+    description="根据景点名称（可选城市）多源搜索配图（360/Bing/百度，免Key）"
 )
-def get_attraction_photo(name: str, auth: dict = Depends(current_auth)):
+def get_attraction_photo(name: str, city: str = "", auth: dict = Depends(current_auth)):
     """
     获取景点图片
 
     Args:
         name: 景点名称
+        city: 可选城市名称（提升搜图精准度）
 
     Returns:
         图片URL
     """
     try:
-        # 360 图片搜索（免 Key、国内可达）；失败返回 None 由前端占位
-        photo_url = webimage_search(name)
+        # 多源国内直连搜图（360 -> Bing -> 百度）；失败返回 None 由前端占位
+        photo_url = webimage_search(name, city=city) if city else webimage_search(name)
 
         return {
             "success": True,

@@ -21,9 +21,22 @@
       >
         <!-- 第一步:目的地和日期 -->
         <div class="form-section">
-          <div class="section-header">
-            <span class="section-icon">📍</span>
-            <span class="section-title">目的地与日期</span>
+          <div class="section-header" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="section-icon">📍</span>
+              <span class="section-title">目的地与日期</span>
+            </div>
+            <a-button
+              size="small"
+              :type="voiceRecording && voiceMode === 'autofill' ? 'primary' : 'default'"
+              :danger="voiceRecording && voiceMode === 'autofill'"
+              :loading="voiceTranscribing && voiceMode === 'autofill'"
+              :disabled="(voiceRecording || voiceTranscribing) && voiceMode !== 'autofill'"
+              class="trip-voice-btn"
+              @click="toggleTripVoice('autofill')"
+            >
+              {{ voiceRecording && voiceMode === 'autofill' ? '⏹ 停止录音' : '✨ 语音自动填表' }}
+            </a-button>
           </div>
 
           <a-row :gutter="24">
@@ -99,7 +112,7 @@
                 <template #label>
                   <span class="form-label">交通方式</span>
                 </template>
-                <a-select v-model:value="formData.transportation" size="large" class="custom-select">
+                <a-select v-model:value="formData.transportation" size="large" class="custom-select" @change="markTouched('transportation')">
                   <a-select-option value="公共交通">🚇 公共交通</a-select-option>
                   <a-select-option value="自驾">🚗 自驾</a-select-option>
                   <a-select-option value="步行">🚶 步行</a-select-option>
@@ -112,7 +125,7 @@
                 <template #label>
                   <span class="form-label">住宿偏好</span>
                 </template>
-                <a-select v-model:value="formData.accommodation" size="large" class="custom-select">
+                <a-select v-model:value="formData.accommodation" size="large" class="custom-select" @change="markTouched('accommodation')">
                   <a-select-option value="经济型酒店">💰 经济型酒店</a-select-option>
                   <a-select-option value="舒适型酒店">🏨 舒适型酒店</a-select-option>
                   <a-select-option value="豪华酒店">⭐ 豪华酒店</a-select-option>
@@ -132,6 +145,7 @@
                   size="large"
                   class="custom-input"
                   style="width: 100%"
+                  @change="markTouched('people_count')"
                 >
                   <template #addonAfter>人</template>
                 </a-input-number>
@@ -145,7 +159,7 @@
                   <span class="form-label">旅行偏好</span>
                 </template>
                 <div class="preference-tags">
-                  <a-checkbox-group v-model:value="formData.preferences" class="custom-checkbox-group">
+                  <a-checkbox-group v-model:value="formData.preferences" class="custom-checkbox-group" @change="markTouched('preferences')">
                     <a-checkbox value="历史文化" class="preference-tag">🏛️ 历史文化</a-checkbox>
                     <a-checkbox value="自然风光" class="preference-tag">🏞️ 自然风光</a-checkbox>
                     <a-checkbox value="美食" class="preference-tag">🍜 美食</a-checkbox>
@@ -190,7 +204,7 @@
                 <template #label>
                   <span class="form-label">预算档位</span>
                 </template>
-                <a-select v-model:value="formData.budget_level" size="large" class="custom-select">
+                <a-select v-model:value="formData.budget_level" size="large" class="custom-select" @change="markTouched('budget_level')">
                   <a-select-option value="经济">💰 经济（青旅 / 快捷酒店）</a-select-option>
                   <a-select-option value="舒适">💵 舒适（中端酒店）</a-select-option>
                   <a-select-option value="豪华">💎 豪华（高端酒店）</a-select-option>
@@ -202,7 +216,7 @@
                 <template #label>
                   <span class="form-label">计价口径</span>
                 </template>
-                <a-radio-group v-model:value="formData.price_type" size="large" class="budget-radio-group">
+                <a-radio-group v-model:value="formData.price_type" size="large" class="budget-radio-group" @change="markTouched('price_type')">
                   <a-radio-button value="总价">总价</a-radio-button>
                   <a-radio-button value="人均">人均</a-radio-button>
                 </a-radio-group>
@@ -231,7 +245,7 @@
                   <span class="form-label">住宿费计入预算</span>
                 </template>
                 <div class="budget-switch-row">
-                  <a-switch v-model:checked="formData.include_hotel" />
+                  <a-switch v-model:checked="formData.include_hotel" @change="markTouched('include_hotel')" />
                   <span class="budget-switch-text">
                     {{ formData.include_hotel ? '含酒店住宿' : '不含住宿' }}
                   </span>
@@ -244,7 +258,7 @@
                   <span class="form-label">门票计入预算</span>
                 </template>
                 <div class="budget-switch-row">
-                  <a-switch v-model:checked="formData.include_ticket" />
+                  <a-switch v-model:checked="formData.include_ticket" @change="markTouched('include_ticket')" />
                   <span class="budget-switch-text">
                     {{ formData.include_ticket ? '含景点门票' : '不含门票' }}
                   </span>
@@ -263,13 +277,14 @@
             </div>
             <a-button
               size="small"
-              :type="voiceRecording ? 'primary' : 'default'"
-              :danger="voiceRecording"
-              :loading="voiceTranscribing"
+              :type="voiceRecording && voiceMode === 'extra' ? 'primary' : 'default'"
+              :danger="voiceRecording && voiceMode === 'extra'"
+              :loading="voiceTranscribing && voiceMode === 'extra'"
+              :disabled="(voiceRecording || voiceTranscribing) && voiceMode !== 'extra'"
               class="trip-voice-btn"
-              @click="toggleTripVoice"
+              @click="toggleTripVoice('extra')"
             >
-              {{ voiceRecording ? '⏹ 停止语音' : '🎙️ 语音说需求' }}
+              {{ voiceRecording && voiceMode === 'extra' ? '⏹ 停止录音' : '🎙️ 语音输入' }}
             </a-button>
           </div>
 
@@ -399,11 +414,12 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { message } from 'ant-design-vue'
+import { message, Modal } from 'ant-design-vue'
 import { generateTripPlan, generateTripPlanStream, transcribeTripAudio, type TripStreamEvent } from '@/services/api'
+import { startWavRecording, type WavRecorderSession } from '@/services/wavRecorder'
 import { generateTripId } from '@/services/history'
 import type { TripFormData } from '@/types'
-import type { Dayjs } from 'dayjs'
+import dayjs, { type Dayjs } from 'dayjs'
 
 const router = useRouter()
 const loading = ref(false)
@@ -411,114 +427,292 @@ const loadingProgress = ref(0)
 const loadingStatus = ref('')
 const voiceRecording = ref(false)
 const voiceTranscribing = ref(false)
-let tripSpeechRec: any = null
-let tripMediaRecorder: MediaRecorder | null = null
-let tripMediaChunks: Blob[] = []
+const voiceMode = ref<'autofill' | 'extra' | null>(null)
+const userTouched = reactive<Record<string, boolean>>({})
+const markTouched = (field: string) => {
+  userTouched[field] = true
+}
+let tripWavSession: WavRecorderSession | null = null
+let tripVoiceAutoStopTimer: ReturnType<typeof setTimeout> | null = null
 
-const applyVoiceTranscript = (text: string) => {
+const cnNumToInt = (s: string): number => {
+  if (/^\d+$/.test(s)) return parseInt(s, 10)
+  const map: Record<string, number> = {
+    一: 1, 二: 2, 两: 2, 俩: 2, 三: 3, 四: 4, 五: 5,
+    六: 6, 七: 7, 八: 8, 九: 9, 十: 10,
+  }
+  if (s in map) return map[s]
+  if (s.startsWith('十') && s.length === 2 && s[1] in map) return 10 + map[s[1]]
+  if (s.length === 2 && s[0] in map && s[1] === '十') return map[s[0]] * 10
+  return 0
+}
+
+const applyVoiceTranscript = (text: string, mode: 'autofill' | 'extra') => {
   const clean = text.trim()
   if (!clean) return
-  formData.free_text_input = formData.free_text_input
-    ? `${formData.free_text_input} ${clean}`
-    : clean
-  // 若目的地为空且语音中提到“去XX”，顺手自动填充城市
+
+  // 正常语音输入模式：仅转文字填入「额外要求」，不触碰其他任何表单字段
+  if (mode === 'extra') {
+    formData.free_text_input = formData.free_text_input
+      ? `${formData.free_text_input} ${clean}`
+      : clean
+    message.success('语音已转文字填入额外要求')
+    return
+  }
+
+  // 语音自动填表模式：优先以用户自己已填/已选为准，仅自动填充未填/未手选的项
+  const filled: string[] = []
+
+  // 1) 出发地（为空才填）
+  if (!formData.origin.trim()) {
+    const originMatch = clean.match(/从([\u4e00-\u9fa5]{2,5})(?:出发|起飞|坐高铁|坐火车|开车|去|到)/)
+    if (originMatch?.[1]) {
+      formData.origin = originMatch[1]
+      filled.push(`出发地:${originMatch[1]}`)
+    }
+  }
+
+  // 2) 目的地城市（为空才填）
   if (!formData.city.trim()) {
-    const m = clean.match(/(?:去|到|游)([\u4e00-\u9fa5]{2,5})(?:玩|旅游|旅行|出差|逛|待|\d|三|两|四|五|一|周|，|。|$)/)
-    if (m && m[1]) {
-      formData.city = m[1]
+    const cityMatch =
+      clean.match(/(?:去|到|游|想去|打算去|准备去)([\u4e00-\u9fa5]{2,5}?)(?:玩|旅游|旅行|出差|逛|待|自由行|\d|[一二两三四五六七八九十]+[天日]|周|，|。|！|$)/) ||
+      clean.match(/([\u4e00-\u9fa5]{2,5}?)(?:\d|[一二两三四五六七八九十]+)[天日]游/)
+    if (cityMatch?.[1] && !/^(那儿|那里|哪里|哪儿|那边|这儿|这边)$/.test(cityMatch[1])) {
+      formData.city = cityMatch[1]
+      filled.push(`目的地:${cityMatch[1]}`)
     }
   }
+
+  // 3) 出发日期与天数（用户尚未选日期才自动填）
+  let parsedStart: Dayjs | null = null
+  const dateMd = clean.match(/(\d{1,2})月(\d{1,2})[日号]/)
+  if (dateMd) {
+    const now = dayjs()
+    let candidate = dayjs(`${now.year()}-${dateMd[1].padStart(2, '0')}-${dateMd[2].padStart(2, '0')}`)
+    if (candidate.isValid()) {
+      if (candidate.isBefore(now.startOf('day'))) candidate = candidate.add(1, 'year')
+      parsedStart = candidate
+    }
+  } else if (/大后天/.test(clean)) {
+    parsedStart = dayjs().add(3, 'day')
+  } else if (/后天/.test(clean)) {
+    parsedStart = dayjs().add(2, 'day')
+  } else if (/明天/.test(clean)) {
+    parsedStart = dayjs().add(1, 'day')
+  } else if (/下周/.test(clean)) {
+    parsedStart = dayjs().add(7, 'day')
+  }
+
+  let parsedDays = 0
+  if (/一周|一个星期|一礼拜/.test(clean)) {
+    parsedDays = 7
+  } else if (/周末/.test(clean)) {
+    parsedDays = 2
+  } else {
+    const dm = clean.match(/(\d{1,2}|[一二两三四五六七八九十]{1,2})\s*(?:天|日)/)
+    if (dm) parsedDays = cnNumToInt(dm[1])
+  }
+
+  if (parsedStart && !formData.start_date) {
+    formData.start_date = parsedStart
+    filled.push(`出发:${parsedStart.format('MM-DD')}`)
+  }
+  if (parsedDays >= 1 && parsedDays <= 30 && !formData.end_date) {
+    const baseStart = formData.start_date || dayjs().add(1, 'day')
+    if (!formData.start_date) formData.start_date = baseStart
+    formData.end_date = baseStart.add(parsedDays - 1, 'day')
+    formData.travel_days = parsedDays
+    filled.push(`${parsedDays}天`)
+  } else if (parsedStart && !formData.end_date && formData.travel_days >= 1) {
+    formData.end_date = (formData.start_date || parsedStart).add(formData.travel_days - 1, 'day')
+  }
+
+  // 4) 出行人数（用户未手动修改才填）
+  if (!userTouched.people_count) {
+    let parsedPeople = 0
+    if (/一家三口/.test(clean)) parsedPeople = 3
+    else if (/一家四口/.test(clean)) parsedPeople = 4
+    else if (/情侣|夫妻|两个人|两人|俩人/.test(clean)) parsedPeople = 2
+    else if (/独自|一个人|单人/.test(clean)) parsedPeople = 1
+    else {
+      const pm = clean.match(/(\d{1,2}|[一二两俩三四五六七八九十])\s*(?:个人|人|位)/)
+      if (pm) parsedPeople = cnNumToInt(pm[1])
+    }
+    if (parsedPeople >= 1 && parsedPeople <= 20) {
+      formData.people_count = parsedPeople
+      filled.push(`${parsedPeople}人`)
+    }
+  }
+
+  // 5) 交通方式（用户未手动选才填）
+  if (!userTouched.transportation) {
+    if (/自驾|开车|租车/.test(clean)) {
+      formData.transportation = '自驾'
+      filled.push('自驾')
+    } else if (/步行|徒步/.test(clean)) {
+      formData.transportation = '步行'
+      filled.push('步行')
+    } else if (/打车|网约车|包车|混合/.test(clean)) {
+      formData.transportation = '混合'
+      filled.push('混合交通')
+    } else if (/公共交通|地铁|公交/.test(clean)) {
+      formData.transportation = '公共交通'
+      filled.push('公共交通')
+    }
+  }
+
+  // 6) 住宿偏好与预算档位（分别校验用户是否手动选过）
+  if (/民宿|客栈/.test(clean)) {
+    if (!userTouched.accommodation) {
+      formData.accommodation = '民宿'
+      filled.push('民宿')
+    }
+  } else if (/豪华|五星|高档|高端/.test(clean)) {
+    if (!userTouched.accommodation) formData.accommodation = '豪华酒店'
+    if (!userTouched.budget_level) {
+      formData.budget_level = '豪华'
+      filled.push('豪华档')
+    }
+  } else if (/穷游|省钱|经济|快捷|青旅|便宜/.test(clean)) {
+    if (!userTouched.accommodation) formData.accommodation = '经济型酒店'
+    if (!userTouched.budget_level) {
+      formData.budget_level = '经济'
+      filled.push('经济档')
+    }
+  } else if (/舒适|中档|中等/.test(clean)) {
+    if (!userTouched.accommodation) formData.accommodation = '舒适型酒店'
+    if (!userTouched.budget_level) {
+      formData.budget_level = '舒适'
+      filled.push('舒适档')
+    }
+  }
+
+  // 7) 旅行偏好标签（用户未手动勾选时才自动填）
+  if (!userTouched.preferences && (!formData.preferences || formData.preferences.length === 0)) {
+    const prefRules: Array<[string, RegExp]> = [
+      ['历史文化', /历史|文化|古迹|博物馆|古城|古镇|人文/],
+      ['自然风光', /自然|风光|风景|山水|海边|看海|爬山|公园|草原/],
+      ['美食', /美食|小吃|吃货|餐厅|特色菜|火锅|海鲜|夜市/],
+      ['购物', /购物|逛街|买买买|商场|免税/],
+      ['艺术', /艺术|展览|美术馆|文艺|摄影|拍照/],
+      ['休闲', /休闲|放松|慢游|度假|咖啡|发呆/],
+    ]
+    const matched: string[] = []
+    for (const [label, re] of prefRules) {
+      if (re.test(clean)) matched.push(label)
+    }
+    if (matched.length) {
+      formData.preferences = matched
+      filled.push(`偏好:${matched.join('/')}`)
+    }
+  }
+
+  // 8) 餐饮偏好与计价开关（仅未填/未手选时自动填）
+  if (!formData.food_preference.trim()) {
+    const foodTags = ['不吃辣', '爱吃辣', '微辣', '清淡', '海鲜', '火锅', '本地特色', '当地特色', '素食', '小吃']
+      .filter((t) => clean.includes(t))
+    if (foodTags.length) {
+      formData.food_preference = foodTags.join('、')
+      filled.push(`餐饮:${formData.food_preference}`)
+    }
+  }
+  if (!userTouched.include_hotel && /不含住宿|不住酒店|自己订酒店|自己订房/.test(clean)) {
+    formData.include_hotel = false
+    filled.push('不含住宿')
+  }
+  if (!userTouched.include_ticket && /不含门票|不要门票/.test(clean)) {
+    formData.include_ticket = false
+    filled.push('不含门票')
+  }
+  if (!userTouched.price_type) {
+    if (/人均/.test(clean)) formData.price_type = '人均'
+    else if (/总价/.test(clean)) formData.price_type = '总价'
+  }
+
+  const summary = filled.length
+    ? `已自动填写：${filled.join(' · ')}（您已手动填写/选择的项保持不变）`
+    : '相关表单项均已填写或未匹配到新字段'
+
+  Modal.confirm({
+    title: '✨ 语音自动填写完成',
+    content: `${summary}\n\n识别原文：「${clean}」\n\n是否同时将这段语音原文放入「额外要求」？`,
+    okText: '放入额外要求',
+    cancelText: '不需要',
+    onOk: () => {
+      formData.free_text_input = formData.free_text_input
+        ? `${formData.free_text_input} ${clean}`
+        : clean
+      message.success('已放入额外要求')
+    },
+  })
 }
 
-const stopTripVoice = () => {
-  if (tripSpeechRec) {
-    try { tripSpeechRec.stop() } catch { /* ignore */ }
-    tripSpeechRec = null
+const stopTripVoice = async () => {
+  if (tripVoiceAutoStopTimer) {
+    clearTimeout(tripVoiceAutoStopTimer)
+    tripVoiceAutoStopTimer = null
   }
-  if (tripMediaRecorder && tripMediaRecorder.state !== 'inactive') {
-    try { tripMediaRecorder.stop() } catch { /* ignore */ }
-  }
+  const sess = tripWavSession
+  const activeMode = voiceMode.value || 'extra'
+  tripWavSession = null
   voiceRecording.value = false
+  if (!sess) {
+    voiceMode.value = null
+    return
+  }
+  voiceTranscribing.value = true
+  try {
+    const blob = await sess.stop()
+    if (!blob || !blob.size) {
+      message.warning('未录到有效声音，请靠近麦克风重试')
+      return
+    }
+    const text = await transcribeTripAudio(blob, 'voice.wav')
+    if (text) {
+      applyVoiceTranscript(text, activeMode)
+    } else {
+      message.warning('未识别到有效语音内容，请靠近麦克风重试')
+    }
+  } catch (e: any) {
+    message.warning(e?.response?.data?.detail || e?.message || '语音识别失败')
+  } finally {
+    voiceTranscribing.value = false
+    voiceMode.value = null
+  }
 }
 
-const toggleTripVoice = async () => {
-  if (voiceRecording.value) {
-    stopTripVoice()
-    return
-  }
-  const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-  if (SpeechRec) {
-    try {
-      const rec = new SpeechRec()
-      rec.lang = 'zh-CN'
-      rec.interimResults = false
-      rec.continuous = false
-      rec.onstart = () => { voiceRecording.value = true }
-      rec.onresult = (ev: any) => {
-        let txt = ''
-        for (let i = 0; i < ev.results.length; i++) {
-          txt += ev.results[i][0]?.transcript || ''
-        }
-        if (txt.trim()) {
-          applyVoiceTranscript(txt)
-          message.success('语音已填入旅行需求')
-        }
-      }
-      rec.onerror = (ev: any) => {
-        voiceRecording.value = false
-        tripSpeechRec = null
-        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-          message.warning('未获得麦克风权限（HTTPS 域名启用后可完整使用语音输入）')
-        } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
-          message.warning(`语音识别中断：${ev.error}`)
-        }
-      }
-      rec.onend = () => {
-        voiceRecording.value = false
-        tripSpeechRec = null
-      }
-      tripSpeechRec = rec
-      rec.start()
-      return
-    } catch {
-      tripSpeechRec = null
-    }
-  }
-
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-    message.warning('当前浏览器或 HTTP 环境暂不支持麦克风，待 HTTPS 域名启用后即可使用语音输入')
-    return
-  }
+const startTripMediaFallback = async (mode: 'autofill' | 'extra') => {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    tripMediaChunks = []
-    tripMediaRecorder = new MediaRecorder(stream)
-    tripMediaRecorder.ondataavailable = (ev) => { if (ev.data?.size) tripMediaChunks.push(ev.data) }
-    tripMediaRecorder.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop())
-      voiceRecording.value = false
-      const blob = new Blob(tripMediaChunks, { type: tripMediaRecorder?.mimeType || 'audio/webm' })
-      tripMediaRecorder = null
-      if (!blob.size) return
-      voiceTranscribing.value = true
-      try {
-        const text = await transcribeTripAudio(blob)
-        if (text) {
-          applyVoiceTranscript(text)
-          message.success('语音识别完成')
-        }
-      } catch (e: any) {
-        message.warning(e?.response?.data?.detail || e?.message || '语音识别失败')
-      } finally {
-        voiceTranscribing.value = false
-      }
-    }
-    tripMediaRecorder.start()
+    tripWavSession = await startWavRecording()
+    voiceMode.value = mode
     voiceRecording.value = true
-    message.info('正在录音，说完再次点击停止')
-  } catch {
-    message.warning('无法启动麦克风，请检查权限或在 HTTPS 环境下使用')
+    tripVoiceAutoStopTimer = setTimeout(() => {
+      if (tripWavSession) stopTripVoice()
+    }, 30000)
+    const tip = mode === 'autofill'
+      ? '正在录音（自动填表模式），说完点击「停止录音」（最长30秒）'
+      : '正在录音（仅填额外要求），说完点击「停止录音」（最长30秒）'
+    message.info(tip)
+  } catch (err: any) {
+    tripWavSession = null
+    voiceRecording.value = false
+    voiceMode.value = null
+    const isWeChat = /MicroMessenger/i.test(navigator.userAgent)
+    message.warning(
+      isWeChat
+        ? '微信内置浏览器未授予网页麦克风权限，建议点右上角「···」用系统浏览器打开'
+        : `无法启动麦克风（${err?.name || err?.message || '权限被拒'}），请在浏览器地址栏允许麦克风权限`,
+      5,
+    )
   }
+}
+
+const toggleTripVoice = async (mode: 'autofill' | 'extra') => {
+  if (voiceRecording.value) {
+    await stopTripVoice()
+    return
+  }
+  await startTripMediaFallback(mode)
 }
 
 type TripFormState = Omit<
